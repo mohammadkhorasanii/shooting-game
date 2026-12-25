@@ -97,7 +97,7 @@ function play() {
   if (mode !== 'pause') { view.clear(); game.reset(); $('pops').textContent = ''; Object.assign(fx, blank()); }
   releaseAll(); mode = 'play'; body.classList.remove('menu'); $('play').blur(); resetPace();
 }
-function showMenu(title, sub, button) { body.classList.add('menu'); $('title').textContent = title; $('sub').textContent = sub; $('play').textContent = button; $('best').textContent = best ? `بهترین امتیاز: ${fa(best)}` : ''; }
+function showMenu(title, sub, button) { body.classList.add('menu'); $('title').textContent = title; $('sub').textContent = sub; $('play').textContent = button; $('restart').hidden = mode !== 'pause'; $('best').textContent = best ? `بهترین امتیاز: ${fa(best)}` : ''; }
 function pause() { if (mode !== 'play') return; mode = 'pause'; releaseAll(); $('stats').hidden = true; showMenu('مکث', `موج ${fa(game.wave)}، امتیاز ${fa(game.score)}`, 'ادامه'); if (document.pointerLockElement) document.exitPointerLock(); dirty = true; }
 function finish() {
   mode = 'over'; const record = game.score > best; if (record) { best = game.score; store.set('dock.best', best); } releaseAll(); freeLook = false; if (document.pointerLockElement) document.exitPointerLock();
@@ -106,6 +106,7 @@ function finish() {
   showMenu(record ? 'رکورد تازه!' : 'از پا افتادی', record ? 'از همه‌ی دفعه‌های قبل بهتر بودی.' : 'پشت کانتینرها پناه بگیر و بشکه‌های قرمز را وسط جمعشان منفجر کن.', 'دوباره');
 }
 $('play').addEventListener('click', play);
+$('restart').addEventListener('click', () => { mode = 'menu'; play(); }); // any mode but pause starts a fresh run
 
 // ---- HUD. DOM is touched only when a value changes.
 const blank = () => ({ mark: 0, hurt: 0, dir: 0, dirT: 0, banner: 0, over: 0 }), fx = blank(), shown = {};

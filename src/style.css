@@ -55,6 +55,8 @@ h1{font-size:clamp(46px,8vw,92px);font-weight:900;line-height:1.15;color:var(--i
 h2{font-size:20px;font-weight:800;margin-bottom:8px}
 #sub{font-size:18px;color:var(--dim);margin:8px 0 22px;max-width:44ch}
 #play{border:0;border-radius:10px;background:var(--hot);color:#2a0f06;font-size:22px;font-weight:900;padding:12px 44px;cursor:pointer}
+#go{display:flex;flex-wrap:wrap;gap:12px}
+#restart{border:2px solid var(--ink);border-radius:10px;background:#1d213699;font-size:18px;font-weight:800;padding:10px 26px;cursor:pointer}#restart:hover{background:var(--ink);color:var(--night)}
 #play:hover{background:var(--sun)}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 #best{margin-top:12px;color:var(--sun);min-height:1.6em}

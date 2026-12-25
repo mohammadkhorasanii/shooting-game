@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>اسکله‌ی آخر</title>
+<meta name="claude:search" content="A 3D first-person shooter in the browser with a Persian interface. The player holds a container port at sunset against waves of robots with a rifle, a shotgun and a pistol. Plays with mouse and keyboard or touch, and has quality and frame-rate settings. Also called a wave survival or arena FPS.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body class="menu">
+<canvas id="c"></canvas>
+<div id="hud" aria-hidden="true">
+  <div id="vignette"></div><div id="hurtdir"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <svg id="mark" viewBox="0 0 40 40"><path d="M6 6l9 9M34 6l-9 9M6 34l9-9M34 34l-9-9"/></svg>
+  <div id="top"><div><small>موج</small><strong id="wave">۱</strong></div><div><small>دشمن</small><strong id="left">۰</strong></div><div><small>امتیاز</small><strong id="score">۰</strong></div></div>
+  <div id="combo"></div>
+  <canvas id="map" width="240" height="240"></canvas>
+  <div id="pops"></div>
+  <div id="banner"><strong></strong><span></span></div>
+  <div id="life"><strong id="hp">۱۰۰</strong><div class="bar"><i id="hpbar"></i></div></div>
+  <div id="ammo"><span id="gun"></span><strong id="mag"></strong><small id="reserve"></small><div class="bar"><i id="rel"></i></div></div>
+  <div id="fps"></div>
+</div>
+<div id="touch">
+  <div id="stick"><i></i></div>
+  <button data-t="fire" class="big">شلیک</button><button data-t="ads">هدف</button><button data-t="jump">پرش</button><button data-t="reload">خشاب</button><button data-t="swap">اسلحه</button><button data-t="pause">مکث</button>
+</div>
+<main id="menu">
+  <section id="home">
+    <h1 id="title">اسکله‌ی آخر</h1>
+    <p id="sub">ربات‌ها بندر را گرفته‌اند. موج‌به‌موج دوام بیاور و برای امتیاز بیشتر، به سر بزن.</p>
+    <dl id="stats" hidden></dl>
+    <button id="play">شروع بازی</button>
+    <p id="best"></p>
+    <ul id="keys">
+      <li><kbd>W A S D</kbd> حرکت</li><li><kbd>Shift</kbd> دویدن</li><li><kbd>Space</kbd> پرش</li><li><kbd>چپ‌کلیک</kbd> شلیک</li><li><kbd>راست‌کلیک</kbd> نشانه‌گیری</li><li><kbd>R</kbd> خشاب</li><li><kbd>1 2 3</kbd> اسلحه</li><li><kbd>Esc</kbd> مکث</li>
+    </ul>
+    <p id="touchtip">انگشت چپ: حرکت. انگشت راست: نگاه. دکمه‌ی شلیک را می‌توانی نگه داری و بکشی.</p>
+  </section>
+  <section id="settings">
+    <h2>تنظیمات</h2>
+    <label>کیفیت تصویر<select id="s-quality"><option value="auto">خودکار</option><option value="low">کم (سبک‌ترین)</option><option value="medium">متوسط</option><option value="high">زیاد</option></select></label>
+    <label>سقف فریم<select id="s-cap"><option value="30">۳۰ (خنک‌ترین)</option><option value="60">۶۰</option><option value="120">۱۲۰</option></select></label>
+    <label>حساسیت نگاه<input id="s-sens" type="range" min="0.2" max="3" step="0.1"></label>
+    <label>میدان دید<input id="s-fov" type="range" min="80" max="110" step="1"></label>
+    <label>صدا<input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
+    <label>لرزش دوربین<input id="s-shake" type="range" min="0" max="1" step="0.1"></label>
+    <label class="check"><input id="s-fps" type="checkbox">نمایش فریم بر ثانیه</label>
+  </section>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

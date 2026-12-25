@@ -1,4 +1,8 @@
-# اسکله‌ی آخر (shooting-game)
+# Shooting Game
+
+A simple shooting game project.
+
+## اسکله‌ی آخر
 
 A wave-survival first-person shooter in the browser, built with three.js. The interface is in Persian.
 

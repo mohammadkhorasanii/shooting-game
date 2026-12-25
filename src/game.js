@@ -1,7 +1,7 @@
 // The whole simulation. It knows nothing about three.js or the DOM; the view
 // reads its state and drains `events` every frame.
 import {
-  PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, REACTION, MAX_SHOOTERS, MAX_ALIVE, WAVE_BREAK, BARREL,
+  PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, REACTION, MAX_SHOOTERS, MAX_ALIVE, WAVE_BREAK, BARREL, GRENADE,
   COMBO_TIME, waveList, damageAt,
 } from './config.js';
 import {
@@ -21,6 +21,7 @@ export class Game {
     this.guns = Object.fromEntries(WEAPON_ORDER.map((id) => [id, { mag: WEAPONS[id].mag, reserve: WEAPONS[id].reserve }]));
     this.weapon = 'rifle'; this.nextShot = 0; this.shotIndex = 0; this.lastShot = -9;
     this.bloom = 0; this.reloadLeft = 0; this.fireBuffer = 0;
+    this.grenades = GRENADE.start; this.thrown = []; this.throwIn = 0;
     this.enemies = []; this.shots = []; this.pickups = []; this.queue = [];
     this.wave = 0; this.breakLeft = 2.5; this.spawnIn = 0; this.nextId = 1; this.fieldIn = 0;
     this.score = 0; this.kills = 0; this.headshots = 0; this.fired = 0; this.landed = 0;
@@ -57,7 +58,7 @@ export class Game {
   update(dt, input) {
     for (let left = dt; left > 1e-6 && !this.over; left -= MAX_STEP) {
       this.step(Math.min(left, MAX_STEP), input);
-      input.jump = input.firePressed = input.reload = false; input.weapon = null;
+      input.jump = input.firePressed = input.reload = input.grenade = false; input.weapon = null;
     }
   }
 
@@ -65,6 +66,7 @@ export class Game {
     this.time += dt;
     this.movePlayer(dt, input);
     this.updateWeapon(dt, input);
+    this.updateGrenades(dt, input);
     this.updateWaves(dt);
     this.updateEnemies(dt);
     this.updateShots(dt);
@@ -149,7 +151,7 @@ export class Game {
   spread() {
     const d = this.def, p = this.player;
     const move = clamp(Math.hypot(p.vx, p.vz) / PLAYER.walk, 0, 1.4) + (p.grounded ? 0 : 1);
-    return (d.spread + this.bloom + move * d.moveSpread) * (1 - p.ads * (d.pellets > 1 ? 0.35 : 0.7));
+    return (d.spread + this.bloom + move * d.moveSpread) * (1 - p.ads * (d.adsSteady ?? (d.pellets > 1 ? 0.35 : 0.7)));
   }
 
   fire() {
@@ -207,11 +209,40 @@ export class Game {
     const i = this.barrels.indexOf(b);
     if (i < 0) return;
     this.barrels.splice(i, 1); this.refreshSolids();
-    this.emit('explode', { x: b.x, y: 0.6, z: b.z, barrel: b });
-    const near = (o) => 1 - Math.hypot(o.x - b.x, o.z - b.z) / BARREL.radius;
-    for (const e of [...this.enemies]) { const k = near(e); if (k > 0) this.hurtEnemy(e, BARREL.damage * (0.4 + 0.6 * k), false, { x: e.x, y: 1, z: e.z }); }
-    const k = near(this.player); if (k > 0) this.hurtPlayer(BARREL.playerDamage * k, b.x, b.z);
+    this.blast({ x: b.x, y: 1.2, z: b.z }, BARREL, true);
+  }
+
+  /** Damage around a point. Cover protects everyone behind it. */
+  blast(at, { radius, damage, playerDamage }, barrel = false) {
+    this.emit('explode', { x: at.x, y: at.y, z: at.z, barrel });
+    const near = (o) => 1 - Math.hypot(o.x - at.x, o.z - at.z) / radius, from = { x: at.x, y: at.y + 0.25, z: at.z };
+    const open = (x, y, z) => canSee(from, { x, y, z }, this.fixed);
+    for (const e of [...this.enemies]) { const k = near(e); if (k > 0 && (open(e.x, 0.5, e.z) || open(e.x, 1.5, e.z))) this.hurtEnemy(e, damage * (0.4 + 0.6 * k), false, { x: e.x, y: 1, z: e.z }); }
+    const p = this.player, k = near(p); if (k > 0 && (open(p.x, p.y + 0.5, p.z) || open(p.x, p.y + 1.5, p.z))) this.hurtPlayer(playerDamage * k, at.x, at.z);
     for (const o of [...this.barrels]) if (near(o) > 0.2) this.explode(o);
+  }
+
+  updateGrenades(dt, input) {
+    const p = this.player, G = GRENADE;
+    this.throwIn = Math.max(0, this.throwIn - dt);
+    if (input.grenade && this.grenades > 0 && this.throwIn <= 0) {
+      const c = Math.cos(p.pitch), o = this.eye;
+      this.grenades--; this.throwIn = G.cooldown;
+      this.thrown.push({ id: this.nextId++, x: o.x, y: o.y - 0.1, z: o.z, fuse: G.fuse, vx: -Math.sin(p.yaw) * c * G.speed + p.vx * 0.5, vy: Math.sin(p.pitch) * G.speed + G.lift, vz: -Math.cos(p.yaw) * c * G.speed + p.vz * 0.5 });
+      this.emit('throw');
+    } else if (input.grenade && this.grenades <= 0) this.emit('dry');
+    const R = 0.1, inside = (g) => this.solids.some((b) => g.x > b.x0 - R && g.x < b.x1 + R && g.z > b.z0 - R && g.z < b.z1 + R && g.y < b.y1 + R);
+    const done = [];
+    for (const g of this.thrown) {
+      g.vy -= G.gravity * dt; let speed = 0;
+      for (const [a, v, u, w] of [['x', 'vx', 'vy', 'vz'], ['y', 'vy', 'vx', 'vz'], ['z', 'vz', 'vx', 'vy']]) {
+        const old = g[a]; g[a] += g[v] * dt;
+        if (inside(g) || g.y < R) { g[a] = old; speed = Math.max(speed, Math.abs(g[v])); g[v] *= -0.4; g[u] *= a === 'y' ? 0.75 : 0.9; g[w] *= a === 'y' ? 0.75 : 0.9; }
+      }
+      if (speed > 1.5) this.emit('bounce', { x: g.x, y: g.y, z: g.z });
+      if ((g.fuse -= dt) <= 0) done.push(g);
+    }
+    if (done.length) { this.thrown = this.thrown.filter((g) => g.fuse > 0); for (const g of done) this.blast(g, G); }
   }
 
   hurtPlayer(dmg, fromX, fromZ) {
@@ -233,7 +264,7 @@ export class Game {
     if (this.queue.length) {
       if ((this.spawnIn -= dt) <= 0 && this.enemies.length < MAX_ALIVE) { this.spawn(this.queue.pop()); this.spawnIn = Math.max(0.45, 1.3 - this.wave * 0.06); }
     } else if (!this.enemies.length) {
-      this.breakLeft = WAVE_BREAK; this.score += this.wave * 100;
+      this.breakLeft = WAVE_BREAK; this.grenades = Math.min(GRENADE.max, this.grenades + 1); this.score += this.wave * 100;
       this.emit('cleared', { n: this.wave });
       this.placeBarrels();
       const spots = [...SUPPLIES].sort(() => this.rng() - 0.5);
@@ -271,6 +302,7 @@ export class Game {
       let vx = 0, vz = 0, face = Math.atan2(dx, dz);
 
       if (e.state === 'windup') {
+        if (D.lock && e.t > D.lock) e.aimAt = chest;
         if ((e.t -= dt) <= 0) {
           if (D.melee) {
             this.emit('melee', { x: e.x, z: e.z });
@@ -287,7 +319,7 @@ export class Game {
         const inRange = dist < D.range && (sees || (D.melee && p.y < 1.6));
         if (inRange && e.cool <= 0 && (D.melee || (e.seen > REACTION && shooters < MAX_SHOOTERS))) {
           e.state = 'windup'; e.t = D.windup; if (!D.melee) shooters++;
-          this.emit('windup', { id: e.id, x: e.x, z: e.z, melee: !!D.melee });
+          this.emit('windup', { id: e.id, x: e.x, z: e.z, melee: !!D.melee, sniper: !!D.lock });
         } else if (D.melee ? dist > 1.15 : !(inRange && dist < D.range * 0.75)) {
           // The grid ends a step short of a crate, so melee closes the last metres directly.
           const close = D.melee && dist < 3.4 && (sees || p.y > 0.5) ? { x: dx / dist, z: dz / dist } : null;
@@ -316,7 +348,16 @@ export class Game {
   }
   range([a, b]) { return a + this.rng() * (b - a); }
 
+  snipe(e, D) {
+    const p = this.player, o = { x: e.x + Math.sin(e.yaw) * 0.5, y: 1.42, z: e.z + Math.cos(e.yaw) * 0.5 }, a = e.aimAt;
+    const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, l = Math.hypot(dx, dy, dz) || 1, d = { x: dx / l, y: dy / l, z: dz / l };
+    const wall = rayWorld(o, d, this.solids).t, hit = rayCylinder(o, d, p.x, p.z, PLAYER.radius, p.y, p.y + PLAYER.height), t = Math.min(wall, hit);
+    this.emit('snipe', { ...o, at: { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t } });
+    if (hit < wall) this.hurtPlayer(D.damage, e.x, e.z);
+  }
+
   enemyShoot(e, D, chest) {
+    if (D.lock) { this.snipe(e, D); return; }
     const o = { x: e.x + Math.sin(e.yaw) * (D.radius + 0.25), y: D.height * 0.62, z: e.z + Math.cos(e.yaw) * (D.radius + 0.25) };
     const dx = chest.x - o.x, dy = chest.y - o.y, dz = chest.z - o.z, l = Math.hypot(dx, dy, dz) || 1;
     // The first volleys miss on purpose, then the aim tightens.
@@ -345,9 +386,12 @@ export class Game {
       if (p.y > 1.4 || Math.hypot(k.x - p.x, k.z - p.z) > 1.2) return true;
       if (k.kind === 'health') { if (p.hp >= PLAYER.hp) return true; p.hp = Math.min(PLAYER.hp, p.hp + 30); }
       else {
-        const { rifle: r, shotgun: s } = this.guns;
-        if (r.reserve >= WEAPONS.rifle.reserve && s.reserve >= WEAPONS.shotgun.reserve) return true;
-        r.reserve = Math.min(WEAPONS.rifle.reserve, r.reserve + 60); s.reserve = Math.min(WEAPONS.shotgun.reserve, s.reserve + 12);
+        let took = this.grenades < GRENADE.max;
+        this.grenades = Math.min(GRENADE.max, this.grenades + 1);
+        for (const [id, n] of [['rifle', 60], ['shotgun', 12], ['sniper', 5]]) {
+          const g = this.guns[id], full = WEAPONS[id].reserve; took ||= g.reserve < full; g.reserve = Math.min(full, g.reserve + n);
+        }
+        if (!took) return true;
       }
       this.emit('pickup', { kind: k.kind }); return false;
     });

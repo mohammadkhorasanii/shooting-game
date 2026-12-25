@@ -17,7 +17,8 @@ npm run build    # dist/index.html, one self-contained file
 |---|---|
 | WASD / arrows, Shift, Space | move, sprint, jump |
 | Left / right mouse | fire, aim |
-| R, 1-3, Q or wheel | reload, pick weapon, next weapon |
+| G | throw a grenade |
+| R, 1-4, Q or wheel | reload, pick weapon, next weapon |
 | Esc or P | pause |
 
 Phones and tablets get on-screen controls.
@@ -34,5 +35,6 @@ Phones and tablets get on-screen controls.
 ## Performance
 
 Static level geometry is merged to one mesh per material and each enemy part is one mesh. Frames are capped
-(60 by default), nothing is rendered while paused, and the automatic quality setting lowers resolution, then
-shadows, when frames run late. Open the page with `?test` to reach the game state at `window.__t`.
+(60 by default), the sky is baked to a cube map, nothing is rendered while paused, and the automatic quality setting lowers resolution, then
+shadows, when frames run late. Integrated GPUs start on low: Lambert materials, no shadow maps and at most
+about 1280x720 drawn pixels. Open the page with `?test` to reach the game state at `window.__t`.

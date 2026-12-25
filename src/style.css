@@ -11,6 +11,7 @@ button,select,input{font:inherit;color:inherit}
 #hud strong{font-weight:800;line-height:1.1}#hud small{color:var(--dim);font-size:13px}
 #vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,#c81e10cc 130%);opacity:0}
 #hurtdir{position:absolute;left:50%;top:50%;width:260px;height:260px;margin:-130px;opacity:0;background:conic-gradient(from -28deg,#ff3b20 0 56deg,transparent 56deg);-webkit-mask:radial-gradient(circle,transparent 118px,#000 119px 129px,transparent 130px);mask:radial-gradient(circle,transparent 118px,#000 119px 129px,transparent 130px)}
+#scope{position:absolute;inset:0;opacity:0;background:linear-gradient(#000,#000) 50% 50%/2px 76vmin no-repeat,linear-gradient(#000,#000) 50% 50%/76vmin 2px no-repeat,radial-gradient(circle,transparent 36vmin,#000c 37vmin,#000 38vmin)}
 #cross{position:absolute;left:50%;top:50%;--g:6px}
 #cross i{position:absolute;background:#fff;box-shadow:0 0 2px #000}
 #cross i:nth-child(-n+2){width:2px;height:8px;left:-1px}#cross i:nth-child(n+3){width:8px;height:2px;top:-1px}
@@ -32,7 +33,7 @@ button,select,input{font:inherit;color:inherit}
 .bar{height:8px;background:#0007;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;width:100%;transform-origin:right;background:var(--ink)}
 #life.low strong{color:#ff6a4a}#life.low .bar i{background:#ff4a2e}
 #ammo{position:absolute;left:24px;bottom:20px;width:190px;text-align:left;direction:ltr}
-#ammo strong{font-size:44px}#ammo small{font-size:20px!important;margin-left:8px}#ammo span{display:block;color:var(--dim)}
+#ammo strong{font-size:44px}#ammo small{font-size:20px!important;margin-left:8px}#ammo span{display:block;color:var(--dim)}#ammo #nades{color:var(--sun);font-weight:700}
 #ammo .bar i{transform-origin:left;background:var(--sun)}#ammo.low strong{color:#ff6a4a}
 #fps{position:absolute;left:14px;top:12px;font-size:14px;direction:ltr}
 
@@ -41,7 +42,7 @@ button,select,input{font:inherit;color:inherit}
 #touch button{position:absolute;width:58px;height:58px;border-radius:50%;border:2px solid #fff6;background:#1d213680;font-size:14px;font-weight:700;padding:0;touch-action:none}
 #touch button.on{background:var(--hot)}
 #touch .big{width:92px;height:92px;right:26px;bottom:44px;font-size:18px;background:#ff7a4599}
-#touch [data-t=ads]{right:130px;bottom:36px}#touch [data-t=jump]{right:116px;bottom:110px}#touch [data-t=reload]{right:42px;bottom:150px}#touch [data-t=swap]{right:112px;bottom:180px}#touch [data-t=pause]{left:14px;top:14px;width:48px;height:48px}
+#touch [data-t=ads]{right:130px;bottom:36px}#touch [data-t=jump]{right:116px;bottom:110px}#touch [data-t=reload]{right:42px;bottom:150px}#touch [data-t=swap]{right:112px;bottom:180px}#touch [data-t=nade]{right:176px;bottom:112px}#touch [data-t=pause]{left:14px;top:14px;width:48px;height:48px}
 #stick{position:absolute;left:36px;bottom:36px;width:120px;height:120px;border-radius:50%;border:2px solid #fff5;background:#1d213655}
 #stick i{position:absolute;left:35px;top:35px;width:46px;height:46px;border-radius:50%;background:#fff9}
 .touch #life{right:auto;left:50%;bottom:10px;width:130px;transform:translateX(-112%)}.touch #ammo{left:50%;bottom:10px;width:130px;transform:translateX(12%)}

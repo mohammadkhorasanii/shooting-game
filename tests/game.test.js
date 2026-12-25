@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game.js';
-import { WEAPONS, ENEMIES, PLAYER, waveList } from '../src/config.js';
+import { WEAPONS, ENEMIES, PLAYER, GRENADE, waveList } from '../src/config.js';
 import { SPAWNS, SUPPLIES, START, FlowField, makeSolids, makeBarrels, canSee } from '../src/world.js';
 
 export function seeded(a) {
@@ -97,4 +97,36 @@ test('a simple bot clears waves, and an idle player dies', () => {
   assert.ok(reached.every((w) => w >= 2));
   const g = new Game(seeded(3)); for (let i = 0; i < 60 * 180 && !g.over; i++) g.update(1 / 60, {});
   assert.ok(g.over);
+});
+
+test('a grenade flies, stays in the arena, explodes on its fuse and hits only what it can see', () => {
+  const g = quiet(); g.player.x = 20; g.player.z = 21; g.player.yaw = Math.PI / 2;
+  g.update(1 / 60, { grenade: true }); assert.equal(g.grenades, GRENADE.start - 1); const n = g.thrown[0]; let t = 0;
+  while (g.thrown.length && t < 5) { g.update(1 / 60, {}); t += 1 / 60; assert.ok(n.y >= 0 && Math.abs(n.x) < 26 && Math.abs(n.z) < 26); }
+  assert.ok(Math.abs(t - GRENADE.fuse) < 0.05, `fuse ${t}`); assert.ok(n.x < 14, `landed at ${n.x}`);
+  const h = quiet(), open = h.spawn('grunt', [-6, -9]), hidden = h.spawn('grunt', [-6, -2]);
+  Object.assign(open, { x: -6, z: -9 }); Object.assign(hidden, { x: -6, z: -2.9 });
+  h.blast({ x: -6, y: 0.1, z: -6.8 }, GRENADE); assert.ok(open.hp <= 0); assert.equal(hidden.hp, ENEMIES.grunt.hp);
+  h.grenades = 0; h.update(1 / 60, { grenade: true }); assert.equal(h.thrown.length, 0);
+});
+
+test('grenades bounce off walls from every angle without getting stuck inside', () => {
+  const rng = seeded(5), g = quiet();
+  for (let i = 0; i < 60; i++) {
+    g.grenades = 1; g.throwIn = 0; g.player.hp = 1e9; g.player.yaw = rng() * 7; g.player.pitch = rng() - 0.6; g.update(1 / 60, { grenade: true });
+    while (g.thrown.length) { for (const n of g.thrown) assert.ok(!g.solids.some((b) => n.x > b.x0 && n.x < b.x1 && n.z > b.z0 && n.z < b.z1 && n.y < b.y1)); g.update(1 / 60, {}); }
+  }
+});
+
+test('the sniper rifle is exact when scoped and wild from the hip', () => {
+  const g = quiet(); g.weapon = 'sniper'; g.player.ads = 1; assert.equal(g.spread(), 0); g.player.ads = 0; assert.ok(g.spread() > 0.04);
+  assert.ok(WEAPONS.sniper.damage * WEAPONS.sniper.head >= ENEMIES.heavy.hp);
+});
+
+test('an enemy sniper hits a still player and misses one who moves after the lock', () => {
+  for (const dodge of [false, true]) {
+    const g = quiet(); Object.assign(g.player, { x: 20, z: 21 }); const e = g.spawn('sniper', [-4, 21]); let t = 0, shot = false;
+    while (!shot && t < 12) { g.update(1 / 60, { moveF: dodge && e.state === 'windup' && e.t < ENEMIES.sniper.lock ? 1 : 0 }); shot = g.drain().some((x) => x.type === 'snipe'); t += 1 / 60; }
+    assert.ok(shot, 'never fired'); assert.equal(g.player.hp, dodge ? 100 : 100 - ENEMIES.sniper.damage);
+  }
 });

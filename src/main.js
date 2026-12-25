@@ -12,7 +12,15 @@ const touch = matchMedia('(pointer: coarse)').matches; if (touch) body.classList
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const opt = { quality: 'auto', cap: 60, sens: 1, fov: 95, vol: 0.7, shake: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1, fps: false, ...store.get('dock.opt', {}) };
 let best = store.get('dock.best', 0);
-const autoStart = touch ? 'low' : 'medium';
+// Integrated graphics (Intel UHD and the like) start in the light mode; "auto" can only step down from there.
+function weakGpu() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl'), x = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /intel|iris|uhd|vega|radeon\(tm\) graphics|mali|adreno|swiftshader|llvmpipe|basic render/i.test(name) && !/\barc\b/i.test(name);
+  } catch { return true; }
+}
+const autoStart = touch || weakGpu() ? 'low' : 'medium';
 
 const game = new Game(), sound = new Sound();
 const view = new View($('c'), touch, opt.quality === 'auto' ? autoStart : opt.quality);
@@ -33,9 +41,9 @@ for (const k of ['quality', 'cap', 'sens', 'fov', 'vol', 'shake', 'fps']) {
 }
 
 // ---- input
-const input = { moveX: 0, moveF: 0, jump: false, sprint: false, fire: false, firePressed: false, ads: false, reload: false, weapon: null };
+const input = { moveX: 0, moveF: 0, jump: false, sprint: false, fire: false, firePressed: false, ads: false, reload: false, grenade: false, weapon: null };
 const keys = new Set(); let stick = null, freeLook = false;
-const releaseAll = () => { keys.clear(); stick = null; Object.assign(input, { moveX: 0, moveF: 0, jump: false, sprint: false, fire: false, firePressed: false, ads: false, reload: false, weapon: null }); document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); };
+const releaseAll = () => { keys.clear(); stick = null; Object.assign(input, { moveX: 0, moveF: 0, jump: false, sprint: false, fire: false, firePressed: false, ads: false, reload: false, grenade: false, weapon: null }); document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); };
 const turn = (dx, dy, k) => { const s = k * opt.sens * view.aimScale(game); game.look(dx * s, dy * s); };
 const cycle = (d) => { const n = WEAPON_ORDER.length; input.weapon = WEAPON_ORDER[(WEAPON_ORDER.indexOf(game.weapon) + d + n) % n]; };
 
@@ -43,7 +51,7 @@ addEventListener('keydown', (e) => {
   if (mode !== 'play') return;
   if (e.code === 'Escape' || e.code === 'KeyP') { pause(); return; }
   if (e.ctrlKey || e.metaKey) return;
-  if (!e.repeat) { if (e.code === 'Space') input.jump = true; if (e.code === 'KeyR') input.reload = true; const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (i >= 0) input.weapon = WEAPON_ORDER[i]; if (e.code === 'KeyQ') cycle(1); }
+  if (!e.repeat) { if (e.code === 'Space') input.jump = true; if (e.code === 'KeyR') input.reload = true; if (e.code === 'KeyG') input.grenade = true; const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code); if (i >= 0) input.weapon = WEAPON_ORDER[i]; if (e.code === 'KeyQ') cycle(1); }
   keys.add(e.code); e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -64,7 +72,7 @@ function lock() { // Where the frame refuses pointer lock, plain mouse movement 
 
 { // touch: left half is a stick, right half looks, buttons can be held and dragged
   const layer = $('touch'), knob = $('stick').firstElementChild, looks = new Map();
-  const act = (t, down) => { if (t === 'fire') { input.fire = down; if (down) input.firePressed = true; } else if (down) { if (t === 'ads') input.ads = !input.ads; if (t === 'jump') input.jump = true; if (t === 'reload') input.reload = true; if (t === 'swap') cycle(1); if (t === 'pause') pause(); } };
+  const act = (t, down) => { if (t === 'fire') { input.fire = down; if (down) input.firePressed = true; } else if (down) { if (t === 'ads') input.ads = !input.ads; if (t === 'jump') input.jump = true; if (t === 'reload') input.reload = true; if (t === 'swap') cycle(1); if (t === 'nade') input.grenade = true; if (t === 'pause') pause(); } };
   layer.addEventListener('pointerdown', (e) => {
     e.preventDefault(); try { layer.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     const b = e.target.closest('button'), t = b?.dataset.t;
@@ -108,7 +116,7 @@ function onEvent(e) {
   if (e.type === 'hit') { fx.mark = e.dead ? 0.28 : 0.14; $('mark').setAttribute('class', e.dead ? 'dead' : e.head ? 'head' : ''); }
   else if (e.type === 'kill') { const s = document.createElement('span'); s.textContent = `+${fa(e.points)}${e.head ? ' به سر!' : ''}`; $('pops').append(s); setTimeout(() => s.remove(), 900); }
   else if (e.type === 'hurt') { fx.hurt = Math.min(1, fx.hurt + 0.6); fx.dirT = 1; fx.from = e; }
-  else if (e.type === 'wave') banner(`موج ${fa(e.n)}`, { 1: 'مهاجم‌های تیرانداز می‌آیند', 2: 'دونده‌ها با قمه می‌آیند', 4: 'زره‌پوش‌ها رگبار می‌زنند؛ به سرشان بزن' }[e.n] || '');
+  else if (e.type === 'wave') banner(`موج ${fa(e.n)}`, { 1: 'مهاجم‌های تیرانداز می‌آیند', 2: 'دونده‌ها با قمه می‌آیند', 3: 'تک‌تیرانداز: لیزر قرمز را دیدی، جابه‌جا شو', 4: 'زره‌پوش‌ها رگبار می‌زنند؛ به سرشان بزن' }[e.n] || '');
   else if (e.type === 'cleared') banner('موج پاک شد', 'جعبه‌ی درمان و مهمات در محوطه افتاد');
   else if (e.type === 'over') fx.over = 1.4;
 }
@@ -124,6 +132,8 @@ function drawMap() {
 function drawHud(dt) {
   const p = game.player, d = game.def, g = game.gun;
   text('wave', fa(Math.max(1, game.wave))); text('left', fa(game.enemiesLeft)); text('score', fa(game.score)); text('hp', fa(Math.ceil(p.hp))); text('gun', d.name); text('mag', fa(g.mag)); text('reserve', g.reserve === Infinity ? '∞' : fa(g.reserve));
+  text('nades', `${fa(game.grenades)} × نارنجک`);
+  put('scope', view.scoped(game) ? 1 : 0, (v) => { $('scope').style.opacity = v; });
   text('combo', game.combo > 1 ? `زنجیره ×${fa(game.combo)}` : '');
   put('hpw', Math.ceil(p.hp), (v) => { $('hpbar').style.transform = `scaleX(${v / PLAYER.hp})`; $('life').classList.toggle('low', v <= 30); });
   put('low', g.mag <= d.mag * 0.25, (v) => $('ammo').classList.toggle('low', v));
@@ -167,7 +177,7 @@ function frame(now) {
   fpsT += ms; fpsN++; if (fpsT > 500) { if (opt.fps) $('fps').textContent = `${Math.round(fpsN * 1000 / fpsT)} FPS`; fpsT = fpsN = 0; }
 }
 addEventListener('resize', () => { view.resize(); dirty = true; });
-view.renderer.domElement.addEventListener('webglcontextrestored', () => { view.renderer.shadowMap.needsUpdate = true; dirty = true; });
+view.renderer.domElement.addEventListener('webglcontextrestored', () => { view.renderer.shadowMap.needsUpdate = true; view.bakeSky(); dirty = true; });
 
 // The menu shows a posed squad; it also gets every enemy shader compiled before play.
 for (const [type, x, z] of [['grunt', 0.6, 9.5], ['heavy', 2.6, 7.6], ['runner', 4, 10.4]]) { const e = game.spawn(type, [x, z]); e.state = 'move'; e.yaw = 0.1; }

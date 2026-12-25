@@ -1,6 +1,7 @@
 // Arena layout, collision, rays and the enemies' flow field. No rendering here.
 export const HALF = 26;
-export const START = { x: 0, z: 11 };
+// Kept off the containers' edge planes: a camera exactly on one can shade that face wrongly.
+export const START = { x: 0.1, z: 11.4 };
 export const SPAWNS = [[-23, -23], [23, -23], [-23, 23], [23, 23], [0, -23], [0, 23], [-23, 0], [23, 0]];
 export const SUPPLIES = [[-11, -7], [11, 7], [0, 5], [20, -20], [-20, 20]];
 

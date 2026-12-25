@@ -108,7 +108,7 @@ function onEvent(e) {
   if (e.type === 'hit') { fx.mark = e.dead ? 0.28 : 0.14; $('mark').setAttribute('class', e.dead ? 'dead' : e.head ? 'head' : ''); }
   else if (e.type === 'kill') { const s = document.createElement('span'); s.textContent = `+${fa(e.points)}${e.head ? ' به سر!' : ''}`; $('pops').append(s); setTimeout(() => s.remove(), 900); }
   else if (e.type === 'hurt') { fx.hurt = Math.min(1, fx.hurt + 0.6); fx.dirT = 1; fx.from = e; }
-  else if (e.type === 'wave') banner(`موج ${fa(e.n)}`, { 1: 'ربات‌های تیرانداز می‌آیند', 2: 'دونده‌ها از نزدیک ضربه می‌زنند', 4: 'سنگین‌ها رگبار می‌زنند؛ به سرشان بزن' }[e.n] || '');
+  else if (e.type === 'wave') banner(`موج ${fa(e.n)}`, { 1: 'مهاجم‌های تیرانداز می‌آیند', 2: 'دونده‌ها با قمه می‌آیند', 4: 'زره‌پوش‌ها رگبار می‌زنند؛ به سرشان بزن' }[e.n] || '');
   else if (e.type === 'cleared') banner('موج پاک شد', 'جعبه‌ی درمان و مهمات در محوطه افتاد');
   else if (e.type === 'over') fx.over = 1.4;
 }

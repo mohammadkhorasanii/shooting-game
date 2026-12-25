@@ -35,10 +35,10 @@ export class Sound {
       case 'hit': if (!e.dead) this.tone(e.head ? 0.3 : 0.16, 0.07, e.head ? 1900 : 1100, e.head ? 1500 : 800, { type: 'square' }); break;
       case 'kill': this.tone(0.22, 0.1, 700, 700, { type: 'triangle' }); this.tone(0.22, 0.16, e.head ? 1400 : 1050, e.head ? 1400 : 1050, { type: 'triangle', delay: 0.07 }); this.noise(0.3, 0.35, 1800, 200); break;
       case 'explode': this.noise(1.1 * Math.min(1, v * 1.6), 1.1, 2400, 60, at); this.tone(1 * Math.min(1, v * 1.6), 0.7, 95, 24, at); break;
-      case 'enemyFire': this.tone(0.4 * v, 0.16, e.heavy ? 420 : 780, e.heavy ? 90 : 190, { type: 'sawtooth', pan }); break;
-      case 'windup': this.tone(0.22 * v, e.melee ? 0.25 : 0.4, e.melee ? 260 : 300, e.melee ? 520 : 900, { type: 'sawtooth', pan }); break;
+      case 'enemyFire': this.noise(0.6 * v, 0.2, e.heavy ? 2600 : 3800, 300, at); this.tone(0.4 * v, 0.1, e.heavy ? 110 : 150, 45, { type: 'triangle', pan }); break;
+      case 'windup': if (e.melee) this.noise(0.4 * v, 0.22, 1800, 4200, { type: 'bandpass', pan, q: 4 }); else { this.noise(0.6 * v, 0.05, 2600, 1500, { type: 'bandpass', pan }); this.noise(0.6 * v, 0.06, 1700, 2900, { type: 'bandpass', pan, delay: 0.13 }); } break;
       case 'melee': this.noise(0.5 * v, 0.16, 900, 3800, { type: 'bandpass', pan }); break;
-      case 'spawn': this.tone(0.25 * v, 0.6, 90, 380, { type: 'triangle', pan }); break;
+      case 'spawn': this.noise(0.6 * v, 0.16, 420, 80, { pan, delay: 0.55 }); break;
       case 'hurt': this.noise(0.5, 0.18, 900, 120); this.tone(0.4, 0.16, 180, 70, { type: 'square' }); break;
       case 'reload': this.noise(0.25, 0.05, 2500, 1500, { type: 'bandpass', delay: 0.15 }); this.noise(0.3, 0.06, 1600, 2600, { type: 'bandpass', delay: e.time * 0.6 }); this.noise(0.35, 0.06, 3000, 1500, { type: 'bandpass', delay: e.time * 0.88 }); break;
       case 'dry': case 'switch': this.noise(0.22, 0.05, 2800, 1600, { type: 'bandpass' }); break;

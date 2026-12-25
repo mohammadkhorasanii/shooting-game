@@ -27,11 +27,11 @@ export const WEAPONS = {
 export const WEAPON_ORDER = ['rifle', 'shotgun', 'pistol'];
 
 export const ENEMIES = {
-  grunt: { hp: 100, speed: 2.8, radius: 0.42, height: 1.8, headR: 0.25, score: 100, range: 15,
+  grunt: { hp: 100, speed: 2.8, radius: 0.42, height: 1.8, headR: 0.19, score: 100, range: 15,
     damage: 9, burst: 1, cooldown: [1.5, 2.6], windup: 0.45, shotSpeed: 21, shotR: 0.1 },
-  runner: { hp: 60, speed: 5.6, radius: 0.38, height: 1.45, headR: 0.24, score: 120, melee: true, range: 1.9,
+  runner: { hp: 60, speed: 5.6, radius: 0.38, height: 1.74, headR: 0.19, score: 120, melee: true, range: 1.9,
     damage: 14, cooldown: [0.8, 1.0], windup: 0.32 },
-  heavy: { hp: 340, speed: 1.7, radius: 0.65, height: 2.5, headR: 0.3, score: 350, range: 18,
+  heavy: { hp: 340, speed: 1.7, radius: 0.52, height: 2, headR: 0.21, score: 350, range: 18,
     damage: 13, burst: 4, cooldown: [2.4, 3.4], windup: 0.8, shotSpeed: 16, shotR: 0.18 },
 };
 export const REACTION = 0.45;       // seconds of sight before the first attack

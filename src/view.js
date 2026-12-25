@@ -183,41 +183,94 @@ export class View {
     this.scene.add(g); return g;
   }
 
+  /** A person. Four looks per type; every look is baked once and shared. */
   makeEnemy(e) {
-    const D = ENEMIES[e.type], k = D.height / 1.8, g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-    this.enemyMats ||= { grunt: std(0xe9e2d4, 0.5, 0.15), runner: std(0xf0b429, 0.45, 0.15), heavy: std(0x9c3b34, 0.5, 0.3), joint: std(0x2a2c34, 0.6, 0.5), steel: std(0x6c717d, 0.4, 0.7) };
-    const M = this.enemyMats, skin = M[e.type].clone(), eye = new THREE.MeshBasicMaterial({ color: 0xff5a36 });
-    const wide = e.type === 'heavy' ? 1.35 : e.type === 'runner' ? 0.82 : 1, m = (...a) => this.mesh(...a);
-    const headY = D.height - D.headR;
-    m('round', skin, 0.62 * k * wide, 0.56 * k, 0.4 * k * wide, 0, headY - 0.58 * k, 0, body);
-    m('round', M.joint, 0.4 * k * wide, 0.24 * k, 0.3 * k, 0, headY - 0.94 * k, 0, body);
-    m('round', M.steel, 0.4 * k * wide, 0.4 * k, 0.2 * k, 0, headY - 0.55 * k, -0.26 * k * wide, body);
-    m('tube', M.joint, 0.08 * k, 0.2 * k, 0.08 * k, 0, headY - 0.26 * k, 0, body, false);
-    const head = new THREE.Group(); head.position.y = headY; body.add(head);
-    m('round', skin, D.headR * 1.75, D.headR * 1.6, D.headR * 1.8, 0, 0, 0, head);
-    m('round', M.joint, D.headR * 1.5, D.headR * 0.8, 0.12, 0, 0.02, D.headR * 0.86, head, false);
-    const eyeMesh = m('box', eye, D.headR * 1.1, D.headR * 0.22, 0.05, 0, 0.03, D.headR * 1.02 + 0.04, head, false);
-    m('tube', M.steel, 0.015, 0.26 * k, 0.015, D.headR * 0.7, D.headR, 0, head, false);
-    const glow = this.sprite(0xff5a36, 0.7 * k, head, 0, 0.03, D.headR * 1.3 + 0.05, 0.5);
-    const limb = (x, y, len, w, mat) => { const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p); m('ball', M.joint, w * 0.75, w * 0.75, w * 0.75, 0, 0, 0, p, false); m('round', mat, w, len * 0.52, w, 0, -len * 0.26, 0, p); const q = new THREE.Group(); q.position.y = -len * 0.5; p.add(q); m('round', M.joint, w * 0.8, len * 0.5, w * 0.8, 0, -len * 0.25, 0, q); return { p, q }; };
-    const hipY = headY - 1.0 * k, lx = 0.15 * k * wide, ax = 0.4 * k * wide;
-    const legs = [limb(-lx, hipY, hipY, 0.18 * k, skin), limb(lx, hipY, hipY, 0.18 * k, skin)];
-    for (const l of legs) m('round', M.steel, 0.2 * k, 0.1 * k, 0.32 * k, 0, -hipY * 0.5 + 0.05 * k, 0.05 * k, l.q);
-    const arms = [limb(-ax, headY - 0.4 * k, 0.72 * k, 0.15 * k, skin), limb(ax, headY - 0.4 * k, 0.72 * k, 0.15 * k, skin)];
-    let gun = null;
-    if (D.melee) for (const a of arms) { const b = m('box', new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.25, metalness: 0.8, emissive: 0xff5a36, emissiveIntensity: 0.25 }), 0.04, 0.5, 0.12, 0, -0.45, 0.04, a.q); b.rotation.x = -0.15; }
+    const D = ENEMIES[e.type], k = D.height / 1.8, look = e.id % 4, heavy = e.type === 'heavy', runner = e.type === 'runner', w = heavy ? 1.22 : runner ? 0.94 : 1;
+    const H = this.human ||= {
+      ball: new THREE.SphereGeometry(1, 12, 9), cap: new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.52), limb: new THREE.CylinderGeometry(1, 0.78, 1, 10), tube: new THREE.CylinderGeometry(1, 1, 1, 10),
+      torso: new THREE.LatheGeometry([[0, 0], [0.15, 0], [0.158, 0.08], [0.15, 0.2], [0.178, 0.36], [0.185, 0.45], [0.15, 0.53], [0.075, 0.575], [0, 0.58]].map(([x, y]) => new THREE.Vector2(x, y)), 14), tint: {},
+    };
+    const C = (hex) => (H.tint[hex] ||= new THREE.MeshBasicMaterial({ color: hex }));
+    const pick = (...list) => C(list[look % list.length]);
+    const skin = pick(0xd9a07a, 0x8d5a3b, 0xe8b893, 0xb67a52), hair = pick(0x2a1c14, 0x14110f, 0x6e4526, 0x3a3330), dark = C(0x24262c), boot = C(0x33271f), metal = C(0x5a5f69), white = C(0xf2ece2);
+    const top = heavy ? pick(0x4a5140, 0x3f4650) : runner ? pick(0xb8482f, 0xd09a2f, 0x7a3b52, 0x2f7d79) : pick(0x6b7a4a, 0x8a6a48, 0x4f6478, 0x7a7468), pants = heavy ? C(0x3a3f36) : pick(0x4b4a45, 0x35404f, 0x5a4a38, 0x3d3d42);
+    const m = (geo, mat, sx, sy, sz, x, y, z, parent) => this.mesh(H[geo] || this.geo[geo], mat, sx, sy, sz, x, y, z, parent, false);
+    const group = (x, y, z, parent) => { const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); return o; };
+    // Built at 1.8 m, then scaled. The person faces +z, so their right hand is at -x.
+    const g = new THREE.Group(), body = group(0, 0, 0, g), HIP = 0.93, SH = 1.42; body.scale.setScalar(k);
+
+    m('torso', top, w, 0.92, 0.66 * w, 0, HIP, 0, body); m('ball', pants, 0.165 * w, 0.12, 0.12 * w, 0, HIP, 0, body); m('tube', dark, 0.17 * w, 0.045, 0.122 * w, 0, HIP + 0.07, 0, body); m('round', metal, 0.05, 0.04, 0.02, 0, HIP + 0.07, 0.124 * w, body);
+    m('tube', skin, 0.052, 0.12, 0.052, 0, 1.47, 0, body);
+    if (runner) { m('tube', dark, 0.075, 0.05, 0.075, 0, 1.44, 0, body); m('round', white, 0.03, 0.34, 0.015, 0, 1.2, 0.115, body); }
     else {
-      gun = new THREE.Group(); gun.position.set(0.14 * k, headY - 0.62 * k, 0.34 * k); body.add(gun);
-      m('round', M.joint, 0.12 * k, 0.16 * k, 0.5 * k, 0, 0, 0.1, gun); m('tube', M.steel, 0.035 * k * wide, 0.4 * k, 0.035 * k * wide, 0, 0.02, 0.44 * k, gun).rotation.x = Math.PI / 2;
-      if (e.type === 'heavy') m('tube', M.steel, 0.1, 0.35, 0.1, 0, 0, 0.4 * k, gun).rotation.x = Math.PI / 2;
-      gun.glow = this.sprite(0xff7a3a, 0.01, gun, 0, 0.02, 0.68 * k);
+      const vest = heavy ? C(0x2f332c) : pick(0x4d4636, 0x3b3a34, 0x35393f, 0x54493a);
+      m('round', vest, 0.31 * w, 0.36, 0.1, 0, 1.22, 0.095 * w, body); m('round', vest, 0.31 * w, 0.38, 0.1, 0, 1.22, -0.095 * w, body);
+      for (const x of [-0.1, 0, 0.1]) m('round', dark, 0.08, 0.12, 0.05, x * w, 1.12, 0.095 * w + 0.055, body);
+      for (const x of [-0.11, 0.11]) m('round', vest, 0.06, 0.05, 0.24 * w, x * w, 1.41, 0, body);
+      if (!heavy) m('round', pick(0x6d5c3e, 0x4c5540), 0.26, 0.36, 0.14, 0, 1.2, -0.2, body);
     }
-    // Each moving part becomes one vertex-coloured mesh; its geometry is shared by the whole type.
-    const parts = [body, head, ...legs.flatMap((l) => [l.p, l.q]), ...arms.flatMap((l) => [l.p, l.q]), ...(gun ? [gun] : [])];
-    this.baked ||= {}; const bank = (this.baked[e.type] ||= []);
-    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.2 });
+
+    const head = group(0, (D.height - D.headR) / k, 0, body);
+    m('ball', skin, 0.112, 0.15, 0.13, 0, 0, 0, head); m('ball', skin, 0.082, 0.07, 0.085, 0, -0.095, 0.035, head); m('ball', skin, 0.019, 0.032, 0.026, 0, -0.018, 0.13, head);
+    for (const x of [-1, 1]) {
+      m('ball', skin, 0.018, 0.034, 0.025, x * 0.112, -0.01, 0, head); m('ball', white, 0.021, 0.013, 0.012, x * 0.043, 0.022, 0.117, head); m('ball', dark, 0.0095, 0.0115, 0.008, x * 0.043, 0.022, 0.1255, head);
+      const brow = m('round', hair, 0.05, 0.013, 0.016, x * 0.045, 0.05, 0.12, head); brow.rotation.z = x * 0.22;
+    }
+    m('round', C(0x8c4a3e), 0.046, 0.01, 0.012, 0, -0.078, 0.117, head);
+    if (heavy) {
+      m('ball', dark, 0.108, 0.082, 0.115, 0, -0.085, 0.026, head); m('cap', C(0x454b3d), 0.142, 0.155, 0.162, 0, 0.035, -0.008, head); m('tube', C(0x373c31), 0.146, 0.022, 0.166, 0, 0.035, -0.008, head); m('round', dark, 0.2, 0.055, 0.05, 0, 0.1, 0.13, head);
+    } else {
+      if (look === 1 || look === 3) { m('ball', hair, 0.086, 0.06, 0.082, 0, -0.113, 0.034, head); m('round', hair, 0.062, 0.014, 0.016, 0, -0.058, 0.123, head); }
+      if (runner && look % 2 === 0) { const hood = C(top.color.getHex()); m('cap', hood, 0.135, 0.15, 0.15, 0, 0.03, -0.022, head); m('ball', hood, 0.132, 0.17, 0.12, 0, -0.01, -0.045, head); }
+      else {
+        m('ball', hair, 0.117, 0.135, 0.12, 0, 0.022, -0.026, head); const fringe = m('cap', hair, 0.12, 0.115, 0.138, 0, 0.052, -0.002, head); fringe.rotation.x = -0.14;
+        if (runner) m('tube', C(0xc8452f), 0.121, 0.028, 0.137, 0, 0.074, 0, head);
+        else if (look === 0) { m('cap', C(0x54593d), 0.128, 0.115, 0.143, 0, 0.062, -0.004, head); m('round', C(0x454a32), 0.17, 0.016, 0.12, 0, 0.066, 0.16, head); }
+        else if (look === 1) { m('cap', C(0x7a2f26), 0.127, 0.14, 0.143, 0, 0.05, -0.006, head); m('tube', C(0x64241d), 0.13, 0.04, 0.146, 0, 0.062, -0.006, head); }
+        else if (look === 2) m('ball', C(0x9c3b2c), 0.1, 0.07, 0.11, 0, -0.1, 0.032, head);
+      }
+    }
+
+    const limb = (x, y, z, a, b, r, upper, lower, parent) => {
+      const p = group(x, y, z, parent); m('ball', upper, r * 1.08, r * 1.08, r * 1.08, 0, 0, 0, p); m('limb', upper, r, a, r, 0, -a / 2, 0, p);
+      const q = group(0, -a, 0, p); m('ball', upper, r * 0.82, r * 0.82, r * 0.82, 0, 0, 0, q); m('limb', lower, r * 0.8, b, r * 0.8, 0, -b / 2, 0, q); return { p, q };
+    };
+    const legs = [-1, 1].map((x) => {
+      const l = limb(x * 0.088 * w, HIP - 0.02, 0, 0.43, 0.4, 0.08 * w, pants, pants, body);
+      m('tube', boot, 0.066 * w, 0.17, 0.066 * w, 0, -0.33, 0, l.q); m('round', boot, 0.105 * w, 0.085, 0.26, 0, -0.437, 0.045, l.q); if (!runner) m('round', dark, 0.11 * w, 0.13, 0.05, 0, -0.01, 0.06 * w, l.q); return l;
+    });
+    // Arms and weapon hang from one shoulder pivot, so aiming is a single rotation.
+    const rig = group(0, SH, 0, body), bare = runner || look === 2, A = 0.29, B = 0.27;
+    const arms = [-1, 1].map((x) => { const a = limb(x * 0.2 * w, -0.02, 0, A, B, 0.056 * w, top, bare ? skin : top, rig); m('round', bare ? skin : dark, 0.062, 0.09, 0.075, 0, -B - 0.03, 0, a.q); return a; });
+    let gun = null, glowAt;
+    if (runner) {
+      const blade = group(0, -B - 0.04, 0.02, arms[0].q); m('round', C(0x4a3020), 0.034, 0.045, 0.15, 0, 0, 0.01, blade); m('box', C(0xc9d1d8), 0.012, 0.068, 0.42, 0, 0.008, 0.29, blade); m('box', C(0x8a9299), 0.014, 0.018, 0.42, 0, 0.044, 0.29, blade);
+      glowAt = this.sprite(0xfff2d0, 0.01, blade, 0, 0, 0.45);
+      gun = blade;
+    } else {
+      gun = group(-0.09, -0.05, 0.1, rig); const L = heavy ? 1.15 : 1, wood = C(0x7a4a2a);
+      m('round', dark, 0.055 * L, 0.085 * L, 0.3, 0, 0, 0.17, gun); m('round', heavy ? dark : wood, 0.045, 0.09, 0.19, 0, -0.015, -0.04, gun); m('round', heavy ? metal : wood, 0.05 * L, 0.055 * L, 0.2, 0, 0.005, 0.4, gun);
+      const barrel = m('tube', metal, 0.013 * L, 0.26, 0.013 * L, 0, 0.012, 0.6, gun); barrel.rotation.x = Math.PI / 2; m('box', dark, 0.01, 0.04, 0.012, 0, 0.04, 0.68, gun);
+      const grip = m('round', dark, 0.036, 0.1, 0.045, 0, -0.08, 0.09, gun); grip.rotation.x = 0.3;
+      if (heavy) { const drum = m('tube', C(0x3c4234), 0.085, 0.07, 0.085, 0, -0.1, 0.22, gun); drum.rotation.z = Math.PI / 2; } else { const mag = m('round', metal, 0.035, 0.17, 0.06, 0, -0.11, 0.23, gun); mag.rotation.x = -0.25; }
+      glowAt = this.sprite(0xffc070, 0.01, gun, 0, 0.012, 0.76);
+      // Two-bone reach: put each palm on the weapon with the elbow dropped outward.
+      const reach = (arm, side, tx, ty, tz) => {
+        const S = arm.p.position, d = V(tx, ty, tz).sub(S), len = Math.min(d.length(), A + B - 0.005), n = d.clone().normalize(), along = (A * A - B * B + len * len) / (2 * len);
+        const pole = V(side * 0.6, -1, -0.1); pole.addScaledVector(n, -pole.dot(n)).normalize();
+        const elbow = n.clone().multiplyScalar(along).addScaledVector(pole, Math.sqrt(Math.max(0, A * A - along * along))), down = V(0, -1, 0);
+        arm.p.quaternion.setFromUnitVectors(down, elbow.clone().normalize());
+        arm.q.quaternion.setFromUnitVectors(down, n.clone().multiplyScalar(len).sub(elbow).normalize().applyQuaternion(arm.p.quaternion.clone().invert()));
+      };
+      reach(arms[0], -1, -0.1, -0.13, 0.17); reach(arms[1], 1, -0.07, -0.08, 0.43);
+    }
+
+    // Each moving part becomes one vertex-coloured mesh; its geometry is shared by everyone with this look.
+    const parts = [body, head, ...legs.flatMap((l) => [l.p, l.q]), ...arms.flatMap((l) => [l.p, l.q]), gun];
+    this.baked ||= {}; const bank = (this.baked[e.type + look] ||= []);
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
     parts.forEach((part, i) => {
-      const solid = part.children.filter((o) => o.isMesh && o !== eyeMesh);
+      const solid = part.children.filter((o) => o.isMesh);
       bank[i] ||= mergeGeometries(solid.map((o) => {
         o.updateMatrix(); const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix), n = q.attributes.position.count, c = o.material.color, a = new Float32Array(n * 3);
         for (let j = 0; j < n; j++) { a[j * 3] = c.r; a[j * 3 + 1] = c.g; a[j * 3 + 2] = c.b; }
@@ -225,11 +278,10 @@ export class View {
       }));
       part.remove(...solid); const one = new THREE.Mesh(bank[i], paint); one.receiveShadow = true; part.add(one);
     });
-    skin.dispose();
     this.blobGeo ||= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); this.blobMat ||= new THREE.MeshBasicMaterial({ map: this.glow, color: 0x140c10, transparent: true, opacity: 0.6, depthWrite: false });
-    const blob = new THREE.Mesh(this.blobGeo, this.blobMat); blob.scale.setScalar(D.radius * 4); blob.position.y = 0.02; g.add(blob);
+    const blob = new THREE.Mesh(this.blobGeo, this.blobMat); blob.scale.setScalar(D.radius * 3.6); blob.position.y = 0.02; g.add(blob);
     this.scene.add(g);
-    const v = { g, body, head, legs, arms, gun, skin: paint, eye, glow, blob, k, walk: Math.random() * 6, type: e.type };
+    const v = { g, body, head, legs, arms, rig, skin: paint, glow: glowAt, blob, k, walk: Math.random() * 6, aim: 0, type: e.type };
     this.setShadowMode(v); return v;
   }
 
@@ -306,7 +358,7 @@ export class View {
     for (const d of this.dying) this.freeEnemy(d); this.dying = []; this.trauma = 0; this.holes.count = 0; this.holeNext = 0; this.current = null;
   }
   free(o) { this.scene.remove(o); o.traverse((m) => { if (m.isSprite) m.material.dispose(); }); }
-  freeEnemy(v) { v.skin.dispose(); v.eye.dispose(); this.free(v.g); }
+  freeEnemy(v) { v.skin.dispose(); this.free(v.g); }
 
   onEvent(e, game) {
     const cam = this.camera;
@@ -322,11 +374,11 @@ export class View {
           if (r.solid?.kind !== 'barrel') this.hole(r.at, r.dir, r.solid);
         }
       });
-    } else if (e.type === 'hit') { this.burst(e.at, e.head ? 14 : 7, e.head ? 0xffe27a : 0xffa04d, 4.5, 0.045, 0.45); this.puff(e.at, 0xffb060, e.head ? 0.9 : 0.5, 0.12, 1.4); }
+    } else if (e.type === 'hit') { this.burst(e.at, e.head ? 9 : 5, e.head ? 0xffe27a : 0xd8c2a4, 3, 0.03, 0.35); this.puff(e.at, 0xe8c8a0, e.head ? 0.6 : 0.4, 0.15, 1.6, 0.6); }
     else if (e.type === 'kill') {
       const v = this.enemies.get(e.enemy.id), at = { x: e.enemy.x, y: ENEMIES[e.enemy.type].height * 0.6, z: e.enemy.z }, big = e.enemy.type === 'heavy';
-      this.burst(at, big ? 40 : 20, 0x3a3d47, 6, 0.1, 0.9, 3); this.burst(at, big ? 24 : 12, 0xffa040, 6, 0.05, 0.6, 2); this.puff(at, 0xff9040, big ? 3.4 : 1.8, 0.25, 1.6);
-      if (v) { this.enemies.delete(e.enemy.id); v.t = 0; v.spin = Math.random() < 0.5 ? -1 : 1; v.eye.color.set(0x221511); v.glow.visible = false; this.dying.push(v); }
+      this.burst(at, big ? 18 : 10, 0xcdb79c, 3, 0.04, 0.6, 1.5); this.puff(at, 0xd8bb98, big ? 1.8 : 1.2, 0.35, 1.7, 0.4);
+      if (v) { this.enemies.delete(e.enemy.id); v.t = 0; v.spin = Math.random() < 0.5 ? -1 : 1; v.glow.visible = false; this.dying.push(v); }
       if (big) this.trauma = Math.min(1, this.trauma + 0.35);
     } else if (e.type === 'explode') {
       this.burst(e, 46, 0xff9a3c, 11, 0.12, 0.9, 4); this.burst(e, 24, 0x5a1c14, 9, 0.14, 1.1, 5);
@@ -336,7 +388,7 @@ export class View {
     else if (e.type === 'land') this.landDip = Math.min(0.12, e.speed * 0.012);
     else if (e.type === 'shotHit') { this.burst(e, 5, 0xffa050, 3, 0.04, 0.3); this.puff(e, 0xff8040, 0.6, 0.15); }
     else if (e.type === 'enemyFire') this.puff(e, 0xffa050, e.heavy ? 1.3 : 0.9, 0.09, 1.2);
-    else if (e.type === 'spawn') { this.puff({ x: e.x, y: 1, z: e.z }, 0xff7a4a, 3.2, 0.6, 1.3, 0.7); this.burst({ x: e.x, y: 0.3, z: e.z }, 10, 0xff8a50, 4, 0.05, 0.7, 4); }
+    else if (e.type === 'spawn') this.burst({ x: e.x, y: 0.1, z: e.z }, 8, 0xb8a796, 2.5, 0.05, 0.9, 1.5);
     else if (e.type === 'pickup') this.burst({ x: game.player.x, y: game.player.y + 0.8, z: game.player.z }, 10, e.kind === 'health' ? 0x7be0a0 : 0xffd34d, 2.5, 0.04, 0.6, 2);
   }
   hole(at, dir, s) {
@@ -371,7 +423,9 @@ export class View {
     if (!menu && !game.over) { r.clearDepth(); r.render(this.gunScene, this.gunCam); }
   }
   /** Compile every shader up front, so the first shot or enemy does not stutter. */
-  warm() { for (const k in this.guns) this.guns[k].visible = true; this.renderer.compile(this.scene, this.camera); this.renderer.compile(this.gunScene, this.gunCam); for (const k in this.guns) this.guns[k].visible = k === this.current; }
+  warm() {
+    for (const type in ENEMIES) for (let id = 0; id < 4; id++) this.freeEnemy(this.makeEnemy({ type, id }));
+    for (const k in this.guns) this.guns[k].visible = true; this.renderer.compile(this.scene, this.camera); this.renderer.compile(this.gunScene, this.gunCam); for (const k in this.guns) this.guns[k].visible = k === this.current; }
 
   updateGun(game, dt) {
     const p = game.player, id = game.weapon; if (this.current !== id) { this.current = id; this.swap = 1; for (const k in this.guns) this.guns[k].visible = k === id; }
@@ -396,26 +450,41 @@ export class View {
   syncEnemies(game, dt) {
     for (const e of game.enemies) {
       let v = this.enemies.get(e.id); if (!v) this.enemies.set(e.id, v = this.makeEnemy(e));
-      const rise = e.state === 'spawn' ? 1 - Math.max(0, e.t) / 0.8 : 1;
-      v.g.position.set(e.x, 0, e.z); v.g.rotation.y = e.yaw; v.g.scale.setScalar(0.2 + 0.8 * Math.min(1, rise * 1.1));
-      const D = ENEMIES[e.type], amt = Math.min(1, e.moving / D.speed); v.amt = (v.amt || 0) + (amt - (v.amt || 0)) * Math.min(1, dt * 10); v.walk += e.moving * dt * (3.6 / v.k);
-      const s = Math.sin(v.walk), sw = 0.75 * v.amt;
-      v.legs[0].p.rotation.x = s * sw; v.legs[1].p.rotation.x = -s * sw; v.legs[0].q.rotation.x = Math.max(0, -Math.cos(v.walk)) * sw * 1.3; v.legs[1].q.rotation.x = Math.max(0, Math.cos(v.walk)) * sw * 1.3;
-      v.body.position.y = Math.abs(Math.cos(v.walk)) * 0.05 * v.amt; const wind = e.state === 'windup' ? 1 - Math.max(0, e.t) / D.windup : 0, hot = e.state === 'windup' || e.state === 'burst';
-      if (D.melee) { v.body.rotation.x = 0.3 * v.amt - wind * 0.25; const up = hot ? -2.6 * Math.min(1, wind * 1.6) : e.cool > 0.6 ? 0.4 : -0.5; v.arms.forEach((a, i) => { a.p.rotation.x += ((hot ? up : up + (i ? s : -s) * 0.6 * v.amt) - a.p.rotation.x) * Math.min(1, dt * 16); a.q.rotation.x = -0.6; }); }
-      else { v.arms[0].p.rotation.set(-0.9, 0, 0.5); v.arms[0].q.rotation.x = -0.8; v.arms[1].p.rotation.set(-0.5, 0, -0.1); v.arms[1].q.rotation.x = -1.1; v.gun.glow.scale.setScalar(hot ? 0.2 + wind * 0.8 * v.k : 0.01); }
-      v.eye.color.set(hot ? 0xfff2c0 : 0xff5a36); v.glow.scale.setScalar((hot ? 1.5 : 0.7) * v.k); v.glow.material.opacity = hot ? 1 : 0.5;
-      v.skin.emissive.setHex(e.flash > 0 ? 0xff7a4a : 0); v.skin.emissiveIntensity = e.flash * 8;
+      // New arrivals drop in from the top of the wall.
+      const rise = e.state === 'spawn' ? 1 - Math.max(0, e.t) / 0.8 : 1, air = rise < 0.75 ? 1 - (rise / 0.75) ** 2 : 0;
+      v.g.position.set(e.x, 0, e.z); v.g.rotation.y = e.yaw; v.blob.scale.setScalar(ENEMIES[e.type].radius * (3.6 - air * 2));
+      const D = ENEMIES[e.type], amt = Math.min(1, e.moving / D.speed); v.amt = (v.amt || 0) + (amt - (v.amt || 0)) * Math.min(1, dt * 10); v.walk += e.moving * dt * (D.melee ? 2.3 : 3.1) / v.k;
+      const s = Math.sin(v.walk), sw = (D.melee ? 0.95 : 0.6) * v.amt, ease = Math.min(1, dt * 14);
+      const crouch = air > 0 ? 0.5 : rise < 1 ? Math.sin((1 - rise) * 4 * Math.PI) * 0.7 : 0;
+      v.legs.forEach((l, i) => { const a = i ? -1 : 1; l.p.rotation.x = -s * a * sw - crouch; l.q.rotation.x = 0.08 + Math.max(0, Math.cos(v.walk) * a) * sw * 1.5 + crouch * 1.7; });
+      v.body.position.y = air * 4 + Math.abs(Math.cos(v.walk)) * 0.045 * v.amt - crouch * 0.18;
+      const wind = e.state === 'windup' ? 1 - Math.max(0, e.t) / D.windup : 0, hot = e.state === 'windup' || e.state === 'burst';
+      v.body.rotation.y = s * 0.08 * v.amt; v.head.rotation.y = -v.body.rotation.y;
+      if (D.melee) {
+        const struck = e.state === 'move' && e.cool > 0.55 && e.t <= 0 && v.aim > 0.5; v.body.rotation.x = 0.2 * v.amt - wind * 0.15; v.head.rotation.x = -0.15 * v.amt;
+        if (hot) v.aim = 1; else if (e.cool < 0.55) v.aim = 0;
+        const R = v.arms[0], L = v.arms[1];
+        R.p.rotation.x += ((hot ? -2.7 : struck ? -0.35 : s * sw * 0.9 - 0.15) - R.p.rotation.x) * Math.min(1, dt * (struck ? 28 : 14)); R.q.rotation.x += ((hot ? -0.9 : struck ? -0.15 : -1.1) - R.q.rotation.x) * ease;
+        L.p.rotation.x += (-s * sw * 0.9 - 0.15 - L.p.rotation.x) * ease; L.q.rotation.x = -1.2; R.p.rotation.z = -0.12; L.p.rotation.z = 0.12;
+        v.glow.scale.setScalar(hot ? 0.15 + Math.sin(wind * Math.PI) * 0.6 : 0.01);
+      } else {
+        // Low ready while moving; raising the weapon to the eye is the warning before a shot.
+        v.aim += ((hot ? 1 : e.seen > 0.2 ? 0.55 : 0) - v.aim) * ease; v.rig.rotation.x = 0.62 * (1 - v.aim) + s * 0.03 * v.amt; v.rig.position.y = 1.42 + v.aim * 0.05; v.body.rotation.x = 0.06 * v.amt + v.aim * 0.05;
+        v.head.rotation.x = hot ? 0.08 : 0; v.head.rotation.z = hot ? 0.12 : 0; v.glow.scale.setScalar(hot ? 0.12 + wind * 0.5 : 0.01);
+      }
+      v.skin.emissive.setHex(e.flash > 0 ? 0xff5a3a : 0); v.skin.emissiveIntensity = e.flash * 6;
     }
     this.dying = this.dying.filter((v) => {
-      v.t += dt; const f = Math.min(1, v.t / 0.45); v.g.rotation.x = -f * f * 1.5; v.g.rotation.z = f * 0.3 * v.spin; v.arms.forEach((a) => { a.p.rotation.x = -2 * f; }); v.skin.emissiveIntensity = 0;
+      v.t += dt; const f = Math.min(1, v.t / 0.45); v.body.rotation.x = -f * f * 1.5; v.body.rotation.z = f * 0.25 * v.spin; v.body.position.y = 0.12 * f * v.k; v.head.rotation.x = -0.3 * f; v.blob.visible = false;
+      v.legs.forEach((l, i) => { l.p.rotation.x = -(i ? 0.5 : 0.15) * Math.sin(f * 2.2); l.q.rotation.x = (i ? 1 : 0.4) * f; }); if (v.type === 'runner') v.arms.forEach((a, i) => { a.p.rotation.x = -1.2 * f; a.p.rotation.z = (i ? 1 : -1) * 0.9 * f; }); else v.rig.rotation.x = 0.5 * f;
+      v.skin.emissiveIntensity = 0;
       if (v.t > 1.6) v.g.position.y = -(v.t - 1.6) * 0.8; if (v.t < 2.5) return true;
       this.freeEnemy(v); return false;
     });
   }
   syncShots(game) {
     const live = new Set();
-    for (const s of game.shots) { live.add(s.id); let m = this.shots.get(s.id); if (!m) { const h = s.r > 0.12 ? 1 : 0; m = new THREE.Mesh(this.geo.ball, this.shotMat[h]); m.scale.setScalar(s.r); this.sprite(0xff6a2a, 9, m); this.scene.add(m); this.shots.set(s.id, m); } m.position.set(s.x, s.y, s.z); }
+    for (const s of game.shots) { live.add(s.id); let m = this.shots.get(s.id); if (!m) { const h = s.r > 0.12 ? 1 : 0; m = new THREE.Mesh(this.geo.ball, this.shotMat[h]); m.scale.set(s.r * 0.35, s.r * 0.35, s.r * 4.5); m.lookAt(s.vx, s.vy, s.vz); this.sprite(0xff8a3a, 10, m); this.scene.add(m); this.shots.set(s.id, m); } m.position.set(s.x, s.y, s.z); }
     for (const [id, m] of this.shots) if (!live.has(id)) { this.free(m); this.shots.delete(id); }
   }
   syncPickups(game, t) {

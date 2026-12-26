@@ -124,7 +124,7 @@ function onEvent(e) {
 let mapT = 0; const mapCtx = $('map').getContext('2d');
 function drawMap() {
   const g = mapCtx, p = game.player, k = 5.2; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 240, 240); g.save(); g.beginPath(); g.arc(120, 120, 118, 0, 7); g.clip(); g.translate(120, 120); g.rotate(p.yaw); g.scale(k, k); g.translate(-p.x, -p.z);
-  g.fillStyle = '#ffffff1c'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2); g.fillStyle = '#e2c9b877'; for (const b of game.fixed) if (b.kind !== 'wall') g.fillRect(b.x0, b.z0, b.w, b.d);
+  g.fillStyle = '#ffffff1c'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2); g.fillStyle = '#e2c9b877'; for (const b of game.fixed) if (b.kind !== 'wall') { g.fillStyle = b.kind === 'ramp' ? '#c79a63' : b.kind === 'roof' ? '#e2c9b830' : '#e2c9b888'; g.fillRect(b.x0, b.z0, b.w, b.d); }
   g.fillStyle = '#d23c2a'; for (const b of game.barrels) g.fillRect(b.x - 0.6, b.z - 0.6, 1.2, 1.2);
   for (const q of game.pickups) { g.fillStyle = q.kind === 'health' ? '#5fe39a' : '#ffc857'; g.beginPath(); g.arc(q.x, q.z, 1.1, 0, 7); g.fill(); }
   g.fillStyle = '#ff5a36'; for (const e of game.enemies) { const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz), m = Math.min(1, 20.5 / d); g.beginPath(); g.arc(p.x + dx * m, p.z + dz * m, e.type === 'heavy' ? 1.8 : 1.2, 0, 7); g.fill(); }

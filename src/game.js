@@ -5,11 +5,12 @@ import {
   COMBO_TIME, waveList, damageAt,
 } from './config.js';
 import {
-  START, SPAWNS, SUPPLIES, HALF, makeSolids, makeBarrels, rayWorld, raySphere, rayCylinder, canSee, pushOut, FlowField,
+  START, SPAWNS, SUPPLIES, HALF, makeSolids, makeBarrels, rayWorld, raySphere, rayCylinder, canSee, pushOut, floorAt, contains, FlowField,
 } from './world.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const MAX_STEP = 1 / 60;
+const STEP = 0.35; // ledges this low are walked over, which also joins ramps to roofs
 
 export class Game {
   constructor(rng = Math.random) { this.rng = rng; this.field = new FlowField(); this.reset(); }
@@ -89,16 +90,17 @@ export class Game {
     if (input.jump && p.grounded) { p.vy = PLAYER.jump; p.grounded = false; this.emit('jump'); }
 
     p.x += p.vx * dt; p.z += p.vz * dt;
-    pushOut(p, PLAYER.radius, p.y, p.y + PLAYER.height, this.solids);
+    pushOut(p, PLAYER.radius, p.y, p.y + PLAYER.height, this.solids, p.grounded ? STEP : 0.001);
     p.x = clamp(p.x, -HALF + PLAYER.radius, HALF - PLAYER.radius);
     p.z = clamp(p.z, -HALF + PLAYER.radius, HALF - PLAYER.radius);
 
     p.vy -= PLAYER.gravity * dt;
     const oldY = p.y; p.y += p.vy * dt;
-    let floor = 0; const r = PLAYER.radius * 0.7;
-    for (const b of this.solids)
-      if (b.y1 <= oldY + 0.05 && p.x > b.x0 - r && p.x < b.x1 + r && p.z > b.z0 - r && p.z < b.z1 + r) floor = Math.max(floor, b.y1);
-    if (p.y <= floor) {
+    const r = PLAYER.radius * 0.7, floor = floorAt(p.x, p.z, oldY, r, this.solids, p.grounded ? STEP : 0.05);
+    for (const b of this.solids) // ceilings
+      if (b.y0 > 0 && oldY + PLAYER.height <= b.y0 && p.y + PLAYER.height > b.y0 && p.x > b.x0 - r && p.x < b.x1 + r && p.z > b.z0 - r && p.z < b.z1 + r) { p.y = b.y0 - PLAYER.height; p.vy = Math.min(0, p.vy); }
+    // Walking down a ramp keeps the feet on it.
+    if (p.y <= floor || (p.grounded && p.vy <= 0 && p.y - floor < 0.3)) {
       if (!p.grounded && p.vy < -4) this.emit('land', { speed: -p.vy });
       p.y = floor; p.vy = 0; p.grounded = true;
     } else p.grounded = false;
@@ -164,8 +166,8 @@ export class Game {
       const w = rayWorld(o, dir, this.solids);
       let t = w.t, enemy = null, head = false;
       for (const e of this.enemies) {
-        const D = ENEMIES[e.type], hy = D.height - D.headR;
-        const th = raySphere(o, dir, e.x, hy, e.z, D.headR), tb = rayCylinder(o, dir, e.x, e.z, D.radius, 0, hy - D.headR * 0.6);
+        const D = ENEMIES[e.type], hy = e.y + D.height - D.headR;
+        const th = raySphere(o, dir, e.x, hy, e.z, D.headR), tb = rayCylinder(o, dir, e.x, e.z, D.radius, e.y, hy - D.headR * 0.6);
         if (th < t) { t = th; enemy = e; head = true; }
         if (tb < t) { t = tb; enemy = e; head = false; }
       }
@@ -200,9 +202,9 @@ export class Game {
     this.score += pts;
     this.emit('kill', { enemy: e, head, points: pts, combo: this.combo });
     const roll = this.rng();
-    if (e.type === 'heavy') this.drop('ammo', e.x, e.z);
-    else if (roll < 0.16) this.drop('health', e.x, e.z);
-    else if (roll < 0.38) this.drop('ammo', e.x, e.z);
+    if (e.type === 'heavy') this.drop('ammo', e.x, e.z, e.y);
+    else if (roll < 0.16) this.drop('health', e.x, e.z, e.y);
+    else if (roll < 0.38) this.drop('ammo', e.x, e.z, e.y);
   }
 
   explode(b) {
@@ -215,9 +217,9 @@ export class Game {
   /** Damage around a point. Cover protects everyone behind it. */
   blast(at, { radius, damage, playerDamage }, barrel = false) {
     this.emit('explode', { x: at.x, y: at.y, z: at.z, barrel });
-    const near = (o) => 1 - Math.hypot(o.x - at.x, o.z - at.z) / radius, from = { x: at.x, y: at.y + 0.25, z: at.z };
+    const near = (o) => 1 - Math.hypot(o.x - at.x, (o.y || 0) + 1 - at.y, o.z - at.z) / radius, from = { x: at.x, y: at.y + 0.25, z: at.z };
     const open = (x, y, z) => canSee(from, { x, y, z }, this.fixed);
-    for (const e of [...this.enemies]) { const k = near(e); if (k > 0 && (open(e.x, 0.5, e.z) || open(e.x, 1.5, e.z))) this.hurtEnemy(e, damage * (0.4 + 0.6 * k), false, { x: e.x, y: 1, z: e.z }); }
+    for (const e of [...this.enemies]) { const k = near(e); if (k > 0 && (open(e.x, e.y + 0.5, e.z) || open(e.x, e.y + 1.5, e.z))) this.hurtEnemy(e, damage * (0.4 + 0.6 * k), false, { x: e.x, y: e.y + 1, z: e.z }); }
     const p = this.player, k = near(p); if (k > 0 && (open(p.x, p.y + 0.5, p.z) || open(p.x, p.y + 1.5, p.z))) this.hurtPlayer(playerDamage * k, at.x, at.z);
     for (const o of [...this.barrels]) if (near(o) > 0.2) this.explode(o);
   }
@@ -231,7 +233,7 @@ export class Game {
       this.thrown.push({ id: this.nextId++, x: o.x, y: o.y - 0.1, z: o.z, fuse: G.fuse, vx: -Math.sin(p.yaw) * c * G.speed + p.vx * 0.5, vy: Math.sin(p.pitch) * G.speed + G.lift, vz: -Math.cos(p.yaw) * c * G.speed + p.vz * 0.5 });
       this.emit('throw');
     } else if (input.grenade && this.grenades <= 0) this.emit('dry');
-    const R = 0.1, inside = (g) => this.solids.some((b) => g.x > b.x0 - R && g.x < b.x1 + R && g.z > b.z0 - R && g.z < b.z1 + R && g.y < b.y1 + R);
+    const R = 0.1, inside = (g) => this.solids.some((b) => contains(b, g, R));
     const done = [];
     for (const g of this.thrown) {
       g.vy -= G.gravity * dt; let speed = 0;
@@ -279,7 +281,7 @@ export class Game {
       at = far[Math.floor(this.rng() * far.length)];
     }
     const e = {
-      id: this.nextId++, type, x: at[0] + this.rng() - 0.5, z: at[1] + this.rng() - 0.5, yaw: 0, hp: D.hp, state: 'spawn', t: 0.8,
+      id: this.nextId++, type, x: at[0] + this.rng() - 0.5, z: at[1] + this.rng() - 0.5, y: 0, vy: 0, yaw: 0, hp: D.hp, state: 'spawn', t: 0.8,
       seen: 0, cool: 0.4 + this.rng(), burst: 0, shotsFired: 0, flash: 0, strafe: this.rng() < 0.5 ? -1 : 1, strafeT: 1, moving: 0,
     };
     e.yaw = Math.atan2(p.x - e.x, p.z - e.z);
@@ -289,14 +291,14 @@ export class Game {
 
   updateEnemies(dt) {
     const p = this.player, chest = { x: p.x, y: p.y + 1.2, z: p.z };
-    if ((this.fieldIn -= dt) <= 0) { this.field.build(p.x, p.z); this.fieldIn = 0.2; }
+    if ((this.fieldIn -= dt) <= 0) { this.field.build(p.x, p.z, p.y); this.fieldIn = 0.2; }
     let shooters = this.enemies.filter((e) => !ENEMIES[e.type].melee && (e.state === 'windup' || e.state === 'burst')).length;
     for (const e of this.enemies) {
       const D = ENEMIES[e.type];
       e.flash = Math.max(0, e.flash - dt); e.moving = 0;
       if (e.state === 'spawn') { if ((e.t -= dt) <= 0) e.state = 'move'; continue; }
-      const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz) || 1e-3;
-      const sees = canSee({ x: e.x, y: D.height * 0.75, z: e.z }, chest, this.solids);
+      const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz) || 1e-3, rise = p.y - e.y, level = Math.abs(rise) < 1.6;
+      const sees = canSee({ x: e.x, y: e.y + D.height * 0.75, z: e.z }, chest, this.solids);
       e.seen = sees ? e.seen + dt : Math.max(0, e.seen - dt * 2);
       e.cool -= dt;
       let vx = 0, vz = 0, face = Math.atan2(dx, dz);
@@ -306,7 +308,7 @@ export class Game {
         if ((e.t -= dt) <= 0) {
           if (D.melee) {
             this.emit('melee', { x: e.x, z: e.z });
-            if (dist < D.range + 0.45 && p.y < 1.6) this.hurtPlayer(D.damage, e.x, e.z);
+            if (dist < D.range + 0.45 && level) this.hurtPlayer(D.damage, e.x, e.z);
             e.state = 'move'; e.cool = this.range(D.cooldown);
           } else { e.state = 'burst'; e.burst = D.burst; e.t = 0; }
         }
@@ -316,14 +318,14 @@ export class Game {
           if (--e.burst <= 0) { e.state = 'move'; e.cool = this.range(D.cooldown); }
         }
       } else {
-        const inRange = dist < D.range && (sees || (D.melee && p.y < 1.6));
+        const inRange = dist < D.range && (D.melee ? level && (sees || rise > 0.5) : sees);
         if (inRange && e.cool <= 0 && (D.melee || (e.seen > REACTION && shooters < MAX_SHOOTERS))) {
           e.state = 'windup'; e.t = D.windup; if (!D.melee) shooters++;
           this.emit('windup', { id: e.id, x: e.x, z: e.z, melee: !!D.melee, sniper: !!D.lock });
-        } else if (D.melee ? dist > 1.15 : !(inRange && dist < D.range * 0.75)) {
+        } else if (D.melee ? dist > 1.15 || !level : !(inRange && dist < D.range * 0.75)) {
           // The grid ends a step short of a crate, so melee closes the last metres directly.
-          const close = D.melee && dist < 3.4 && (sees || p.y > 0.5) ? { x: dx / dist, z: dz / dist } : null;
-          const dir = close || this.field.direction(e.x, e.z) || (sees ? { x: dx / dist, z: dz / dist } : null);
+          const close = D.melee && dist < 3.4 && level && (sees || rise > 0.5) ? { x: dx / dist, z: dz / dist } : null;
+          const dir = close || this.field.direction(e.x, e.z, e.y) || (sees && level ? { x: dx / dist, z: dz / dist } : null);
           if (dir) { vx = dir.x * D.speed; vz = dir.z * D.speed; if (!sees) face = Math.atan2(dir.x, dir.z); }
         } else if (!D.melee) {
           if ((e.strafeT -= dt) <= 0) { e.strafe *= -1; e.strafeT = 1 + this.rng() * 1.5; }
@@ -331,16 +333,18 @@ export class Game {
         }
       }
       for (const o of this.enemies) {
-        if (o === e) continue;
+        if (o === e || Math.abs(o.y - e.y) > 1.8) continue;
         const ox = e.x - o.x, oz = e.z - o.z, d = Math.hypot(ox, oz), min = D.radius + ENEMIES[o.type].radius + 0.25;
         if (d < min && d > 1e-4) { const k = (min - d) * 5 / d; vx += ox * k; vz += oz * k; }
       }
       const ox = e.x, oz = e.z;
       e.x += vx * dt; e.z += vz * dt;
-      pushOut(e, D.radius, 0, D.height, this.solids);
+      pushOut(e, D.radius, e.y, e.y + D.height, this.solids, STEP);
+      e.vy -= PLAYER.gravity * dt; const ground = floorAt(e.x, e.z, e.y, 0.1, this.solids, STEP); e.y += e.vy * dt;
+      if (e.y <= ground || e.y - ground < 0.3) { e.y = ground; e.vy = 0; }
       // Enemies never stand inside the player.
       const px = e.x - p.x, pz = e.z - p.z, pd = Math.hypot(px, pz), pm = D.radius + PLAYER.radius;
-      if (pd < pm && pd > 1e-4 && p.y < D.height) { e.x = p.x + px / pd * pm; e.z = p.z + pz / pd * pm; pushOut(e, D.radius, 0, D.height, this.solids); }
+      if (pd < pm && pd > 1e-4 && rise < D.height && rise > -PLAYER.height) { e.x = p.x + px / pd * pm; e.z = p.z + pz / pd * pm; pushOut(e, D.radius, e.y, e.y + D.height, this.solids, STEP); }
       e.moving = Math.hypot(e.x - ox, e.z - oz) / dt;
       let dy = face - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       e.yaw += clamp(dy, -7 * dt, 7 * dt);
@@ -349,7 +353,7 @@ export class Game {
   range([a, b]) { return a + this.rng() * (b - a); }
 
   snipe(e, D) {
-    const p = this.player, o = { x: e.x + Math.sin(e.yaw) * 0.5, y: 1.42, z: e.z + Math.cos(e.yaw) * 0.5 }, a = e.aimAt;
+    const p = this.player, o = { x: e.x + Math.sin(e.yaw) * 0.5, y: e.y + 1.42, z: e.z + Math.cos(e.yaw) * 0.5 }, a = e.aimAt;
     const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, l = Math.hypot(dx, dy, dz) || 1, d = { x: dx / l, y: dy / l, z: dz / l };
     const wall = rayWorld(o, d, this.solids).t, hit = rayCylinder(o, d, p.x, p.z, PLAYER.radius, p.y, p.y + PLAYER.height), t = Math.min(wall, hit);
     this.emit('snipe', { ...o, at: { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t } });
@@ -358,7 +362,7 @@ export class Game {
 
   enemyShoot(e, D, chest) {
     if (D.lock) { this.snipe(e, D); return; }
-    const o = { x: e.x + Math.sin(e.yaw) * (D.radius + 0.25), y: D.height * 0.62, z: e.z + Math.cos(e.yaw) * (D.radius + 0.25) };
+    const o = { x: e.x + Math.sin(e.yaw) * (D.radius + 0.25), y: e.y + D.height * 0.62, z: e.z + Math.cos(e.yaw) * (D.radius + 0.25) };
     const dx = chest.x - o.x, dy = chest.y - o.y, dz = chest.z - o.z, l = Math.hypot(dx, dy, dz) || 1;
     // The first volleys miss on purpose, then the aim tightens.
     const err = e.shotsFired < D.burst ? 0.09 : 0.03, a = (this.rng() < 0.5 ? -1 : 1) * err * (0.5 + this.rng() * 0.5);
@@ -373,17 +377,17 @@ export class Game {
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.life -= dt;
       if (s.life <= 0) return false;
       if (s.y > p.y && s.y < p.y + PLAYER.height && Math.hypot(s.x - p.x, s.z - p.z) < PLAYER.radius + s.r) { this.hurtPlayer(s.dmg, s.fx, s.fz); return false; }
-      if (s.y < 0 || this.solids.some((b) => s.x > b.x0 && s.x < b.x1 && s.z > b.z0 && s.z < b.z1 && s.y < b.y1)) { this.emit('shotHit', { x: s.x, y: s.y, z: s.z }); return false; }
+      if (s.y < 0 || this.solids.some((b) => contains(b, s))) { this.emit('shotHit', { x: s.x, y: s.y, z: s.z }); return false; }
       return true;
     });
   }
 
-  drop(kind, x, z) { this.pickups.push({ id: this.nextId++, kind, x, z, life: 30 }); }
+  drop(kind, x, z, y = 0) { this.pickups.push({ id: this.nextId++, kind, x, y, z, life: 30 }); }
   updatePickups(dt) {
     const p = this.player;
     this.pickups = this.pickups.filter((k) => {
       if ((k.life -= dt) <= 0) return false;
-      if (p.y > 1.4 || Math.hypot(k.x - p.x, k.z - p.z) > 1.2) return true;
+      if (Math.abs(p.y - k.y) > 1.4 || Math.hypot(k.x - p.x, k.z - p.z) > 1.2) return true;
       if (k.kind === 'health') { if (p.hp >= PLAYER.hp) return true; p.hp = Math.min(PLAYER.hp, p.hp + 30); }
       else {
         let took = this.grenades < GRENADE.max;

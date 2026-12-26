@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game.js';
 import { WEAPONS, ENEMIES, PLAYER, GRENADE, waveList } from '../src/config.js';
-import { SPAWNS, SUPPLIES, START, FlowField, makeSolids, makeBarrels, canSee } from '../src/world.js';
+import { SPAWNS, SUPPLIES, START, FlowField, makeSolids, makeBarrels, canSee, contains, rayWorld } from '../src/world.js';
 
 export function seeded(a) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -47,13 +47,13 @@ test('player cannot leave the arena or enter a solid', () => {
     g.update(1 / 60, { moveF: 1, sprint: true, jump: i % 50 === 0 });
     const p = g.player;
     assert.ok(Math.abs(p.x) <= 26 && Math.abs(p.z) <= 26 && p.y >= 0);
-    for (const b of g.solids) assert.ok(!(p.x > b.x0 && p.x < b.x1 && p.z > b.z0 && p.z < b.z1 && p.y < b.y1 - 0.01), `inside ${b.kind}`);
+    for (const b of g.solids) assert.ok(!contains(b, { x: p.x, y: p.y + 0.02, z: p.z }) && !contains(b, { x: p.x, y: p.y + PLAYER.height - 0.02, z: p.z }), `inside ${b.kind} at ${p.x},${p.y},${p.z}`);
   }
 });
 
 test('every spawn and supply point is open and connected to the start', () => {
   const f = new FlowField(); f.setSolids([...makeSolids(), ...makeBarrels()]); f.build(START.x, START.z);
-  for (const [x, z] of [...SPAWNS, ...SUPPLIES]) assert.ok(f.dist[f.cell(z) * f.n + f.cell(x)] > 0, `${x},${z}`);
+  for (const [x, z, y] of [...SPAWNS, ...SUPPLIES]) assert.ok(f.distAt(x, z, y) > 0, `${x},${z},${y}`);
 });
 
 test('runners from every spawn reach a still player, even on a crate', () => {
@@ -114,7 +114,7 @@ test('grenades bounce off walls from every angle without getting stuck inside', 
   const rng = seeded(5), g = quiet();
   for (let i = 0; i < 60; i++) {
     g.grenades = 1; g.throwIn = 0; g.player.hp = 1e9; g.player.yaw = rng() * 7; g.player.pitch = rng() - 0.6; g.update(1 / 60, { grenade: true });
-    while (g.thrown.length) { for (const n of g.thrown) assert.ok(!g.solids.some((b) => n.x > b.x0 && n.x < b.x1 && n.z > b.z0 && n.z < b.z1 && n.y < b.y1)); g.update(1 / 60, {}); }
+    while (g.thrown.length) { for (const n of g.thrown) assert.ok(!g.solids.some((b) => contains(b, n))); g.update(1 / 60, {}); }
   }
 });
 
@@ -129,4 +129,42 @@ test('an enemy sniper hits a still player and misses one who moves after the loc
     while (!shot && t < 12) { g.update(1 / 60, { moveF: dodge && e.state === 'windup' && e.t < ENEMIES.sniper.lock ? 1 : 0 }); shot = g.drain().some((x) => x.type === 'snipe'); t += 1 / 60; }
     assert.ok(shot, 'never fired'); assert.equal(g.player.hp, dodge ? 100 : 100 - ENEMIES.sniper.damage);
   }
+});
+
+const RAMPS = makeSolids().filter((b) => b.ramp), ROOFS = [[-16, -2], [16, 2], [8, -8], [-8, 8]];
+
+test('the player walks up every ramp onto the roof, and back down without leaving the plank', () => {
+  assert.equal(RAMPS.length, 4);
+  for (const r of RAMPS) {
+    const g = quiet(), p = g.player; Object.assign(p, { x: r.x, z: r.ramp > 0 ? r.z0 - 0.8 : r.z1 + 0.8, yaw: r.ramp > 0 ? Math.PI : 0 });
+    for (let i = 0; i < 100; i++) g.update(1 / 60, { moveF: 1 });
+    assert.ok(Math.abs(p.y - 2.6) < 0.01, `ramp ${r.x},${r.z}: y ${p.y}`);
+    p.yaw += Math.PI; let air = 0; for (let i = 0; i < 110; i++) { g.update(1 / 60, { moveF: 1 }); if (!p.grounded) air++; }
+    assert.ok(p.y < 0.01 && air === 0, `down: y ${p.y}, airborne ${air}`);
+  }
+});
+
+test('runners climb to a player on any roof and find one inside any open container', () => {
+  const inside = [[0, -17], [0, 17], [17, -14], [-17, 14]];
+  for (const [list, y] of [[ROOFS, 2.6], [inside, 0]]) for (const [x, z] of list) for (const at of [SPAWNS[0], SPAWNS[3], SPAWNS[5]]) {
+    const g = quiet(); Object.assign(g.player, { x, y, z }); g.spawn('runner', at); let t = 0;
+    while (g.player.hp === PLAYER.hp && t < 25) { g.update(1 / 60, {}); t += 1 / 60; }
+    assert.ok(t < 25, `from ${at} to ${x},${y},${z}`); assert.ok(Math.abs(g.enemies[0].y - y) < 1.6);
+  }
+});
+
+test('heavies fit through ramps and open containers too', () => {
+  for (const [x, y, z] of [[16, 2.6, 2], [17, 0, -14]]) {
+    const g = quiet(); Object.assign(g.player, { x, y, z }); g.player.hp = 1e9; const e = g.spawn('heavy', [23, 23]); let best = 1e9;
+    for (let i = 0; i < 60 * 40; i++) { const seen = e.seen; e.seen = 0; g.update(1 / 60, {}); e.state = e.state === 'spawn' ? 'spawn' : 'move'; const d = g.field.direction(e.x, e.z, e.y); if (d) { e.x += d.x * 0.02; e.z += d.z * 0.02; } best = Math.min(best, Math.hypot(e.x - x, e.y - y, e.z - z)); }
+    assert.ok(best < 1.6, `closest ${best}`);
+  }
+});
+
+test('open containers have a ceiling, stop bullets from above and let them pass end to end', () => {
+  const g = quiet(); Object.assign(g.player, { x: 0, z: -17 }); let top = 0;
+  g.update(1 / 60, { jump: true }); for (let i = 0; i < 60; i++) { g.update(1 / 60, {}); top = Math.max(top, g.player.y); }
+  assert.ok(top + PLAYER.height <= 2.481 && Math.abs(g.player.z + 17) < 0.01, `top ${top}`);
+  assert.ok(Math.abs(rayWorld({ x: 0, y: 10, z: -17 }, { x: 0, y: -1, z: 0 }, g.solids).t - 7.4) < 1e-6);
+  assert.ok(rayWorld({ x: -5, y: 1.2, z: -17 }, { x: 1, y: 0, z: 0 }, g.solids).t > 12);
 });

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ENEMIES, WEAPONS, PLAYER } from './config.js';
-import { HALF } from './world.js';
+import { HALF, topAt } from './world.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const PAINT = [0xc8553d, 0x2f8f8b, 0xe0a13a, 0x6f86ad];
@@ -175,6 +175,26 @@ export class View {
         const m = new THREE.Mesh(this.geo.box, long ? [B, B, T, T, A, A] : [A, A, T, T, B, B]);
         const turn = k ? 0.06 : 0; m.scale.set(b.w - turn, h, b.d - turn); m.position.set(b.x, h * (k + 0.5), b.z); m.castShadow = m.receiveShadow = true; S.add(m);
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0.09, h - 0.09]) add('box', dark, 0.2, 0.18, 0.2, b.x + sx * (b.w / 2 - 0.09), h * k + y, b.z + sz * (b.d / 2 - 0.09), S, false);
+      } else if (b.kind === 'panel') {
+        const A = once('A' + PAINT[b.color], () => std(PAINT[b.color], 0.7, 0, { map: side })), B = once('B' + PAINT[b.color], () => std(PAINT[b.color], 0.7, 0, { map: end })), m = Math.max(b.w, b.d) > 3 ? A : B;
+        add('box', m, b.w, b.h, b.d, b.x, b.h / 2, b.z, S);
+      } else if (b.kind === 'roof') {
+        const color = PAINT[b.color], T = once('T' + color, () => std(color, 0.75, 0)), door = once('B' + color, () => std(color, 0.7, 0, { map: end })), floor = once('floor', () => std(0x7a5638, 0.95));
+        add('box', T, b.w, 0.12, b.d, b.x, 2.54, b.z, S); add('box', floor, b.w - 0.1, 0.04, b.d - 0.1, b.x, 0.02, b.z, S, false);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          for (const y of [0.09, 2.51]) add('box', dark, 0.2, 0.18, 0.2, b.x + sx * (b.w / 2 - 0.09), y, b.z + sz * (b.d / 2 - 0.09), S, false);
+          // Door leaves folded back flat against the outside.
+          const endSide = b.turned ? sz : sx; if (endSide === b.back) continue;
+          if (b.turned) add('box', door, 0.05, 2.3, 1.15, b.x + sx * 1.29, 1.27, b.z + sz * 2.4, S); else add('box', door, 1.15, 2.3, 0.05, b.x + sx * 2.4, 1.27, b.z + sz * 1.29, S);
+        }
+      } else if (b.kind === 'ramp') {
+        const light = once('plank1', () => std(0xc79a63, 0.9)), deep = once('plank2', () => std(0xa87b4a, 0.9)), frame = once('plank3', () => std(0x7a5433, 0.95));
+        const tri = new THREE.Shape([new THREE.Vector2(-b.d / 2, 0), new THREE.Vector2(b.d / 2, 0), new THREE.Vector2(b.d / 2, b.h - 0.06)]), wedge = new THREE.ExtrudeGeometry(tri, { depth: b.w - 0.16, bevelEnabled: false });
+        const g = new THREE.Group(); g.position.set(b.x, 0, b.z); g.rotation.y = b.ramp > 0 ? -Math.PI / 2 : Math.PI / 2; S.add(g);
+        const body = add(wedge, frame, 1, 1, 1, 0, 0, -(b.w - 0.16) / 2, g); body.castShadow = true;
+        const deck = new THREE.Group(); deck.position.set(0, b.h / 2 - 0.03, 0); deck.rotation.z = Math.atan2(b.h, b.d); g.add(deck); const len = Math.hypot(b.h, b.d);
+        for (let i = 0; i < 5; i++) add('box', i % 2 ? deep : light, len, 0.06, b.w / 5 - 0.015, 0, 0, (i - 2) * b.w / 5, deck);
+        for (let i = 1; i < 10; i++) add('box', frame, 0.05, 0.03, b.w - 0.1, -len / 2 + i * len / 10, 0.04, 0, deck, false);
       } else if (b.kind === 'crate') add('box', crate, b.w, b.h, b.d, b.x, b.h / 2, b.z, S);
       else if (b.kind === 'barrier') { add('round', stripe, b.w, b.h, b.d, b.x, b.h / 2, b.z, S); }
       else if (b.kind === 'wall') { add('box', wall, b.w, b.h, b.d, b.x, b.h / 2, b.z, S); add('box', dark, b.w + 0.1, 0.16, b.d + 0.1, b.x, b.h, b.z, S, false); }
@@ -408,7 +428,7 @@ export class View {
       });
     } else if (e.type === 'hit') { this.burst(e.at, e.head ? 9 : 5, e.head ? 0xffe27a : 0xd8c2a4, 3, 0.03, 0.35); this.puff(e.at, 0xe8c8a0, e.head ? 0.6 : 0.4, 0.15, 1.6, 0.6); }
     else if (e.type === 'kill') {
-      const v = this.enemies.get(e.enemy.id), at = { x: e.enemy.x, y: ENEMIES[e.enemy.type].height * 0.6, z: e.enemy.z }, big = e.enemy.type === 'heavy';
+      const v = this.enemies.get(e.enemy.id), at = { x: e.enemy.x, y: e.enemy.y + ENEMIES[e.enemy.type].height * 0.6, z: e.enemy.z }, big = e.enemy.type === 'heavy';
       this.burst(at, big ? 18 : 10, 0xcdb79c, 3, 0.04, 0.6, 1.5); this.puff(at, 0xd8bb98, big ? 1.8 : 1.2, 0.35, 1.7, 0.4);
       if (v) { this.enemies.delete(e.enemy.id); if (v.laser) v.laser.visible = false; v.t = 0; v.spin = Math.random() < 0.5 ? -1 : 1; v.glow.visible = false; this.dying.push(v); }
       if (big) this.trauma = Math.min(1, this.trauma + 0.35);
@@ -431,7 +451,7 @@ export class View {
   }
   hole(at, dir, s) {
     const n = V(0, 1, 0);
-    if (s !== 'ground' && s) { const d = [[Math.abs(at.x - s.x0), -1, 0, 0], [Math.abs(at.x - s.x1), 1, 0, 0], [Math.abs(at.z - s.z0), 0, 0, -1], [Math.abs(at.z - s.z1), 0, 0, 1], [Math.abs(at.y - s.y1), 0, 1, 0]].sort((a, b) => a[0] - b[0])[0]; n.set(d[1], d[2], d[3]); }
+    if (s !== 'ground' && s) { const d = [[Math.abs(at.x - s.x0), -1, 0, 0], [Math.abs(at.x - s.x1), 1, 0, 0], [Math.abs(at.z - s.z0), 0, 0, -1], [Math.abs(at.z - s.z1), 0, 0, 1], [Math.abs(at.y - topAt(s, at.x, at.z)), 0, 1, s.ramp ? -s.ramp * s.h / s.d : 0], [s.y0 > 0 ? Math.abs(at.y - s.y0) : 9, 0, -1, 0]].sort((a, b) => a[0] - b[0])[0]; n.set(d[1], d[2], d[3]).normalize(); }
     const o = this.dummy; o.position.set(at.x, at.y, at.z).addScaledVector(n, 0.012); o.lookAt(o.position.clone().add(n)); o.scale.setScalar(0.8 + Math.random() * 0.5); o.updateMatrix();
     this.holes.setMatrixAt(this.holeNext, o.matrix); this.holeNext = (this.holeNext + 1) % 90; this.holes.count = Math.max(this.holes.count, this.holeNext || 90); this.holes.instanceMatrix.needsUpdate = true;
   }
@@ -491,7 +511,7 @@ export class View {
       let v = this.enemies.get(e.id); if (!v) this.enemies.set(e.id, v = this.makeEnemy(e));
       // New arrivals drop in from the top of the wall.
       const rise = e.state === 'spawn' ? 1 - Math.max(0, e.t) / 0.8 : 1, air = rise < 0.75 ? 1 - (rise / 0.75) ** 2 : 0;
-      v.g.position.set(e.x, 0, e.z); v.g.rotation.y = e.yaw; v.blob.scale.setScalar(ENEMIES[e.type].radius * (3.6 - air * 2));
+      v.g.position.set(e.x, e.y, e.z); v.g.rotation.y = e.yaw; v.blob.scale.setScalar(ENEMIES[e.type].radius * (3.6 - air * 2));
       const D = ENEMIES[e.type], amt = Math.min(1, e.moving / D.speed); v.amt = (v.amt || 0) + (amt - (v.amt || 0)) * Math.min(1, dt * 10); v.walk += e.moving * dt * (D.melee ? 2.3 : 3.1) / v.k;
       const s = Math.sin(v.walk), sw = (D.melee ? 0.95 : 0.6) * v.amt, ease = Math.min(1, dt * 14);
       const crouch = air > 0 ? 0.5 : rise < 1 ? Math.sin((1 - rise) * 4 * Math.PI) * 0.7 : 0;
@@ -513,7 +533,7 @@ export class View {
       }
       if (v.laser) {
         const on = v.laser.visible = e.state === 'windup' && !!e.aimAt;
-        if (on) { const locked = e.t < D.lock, a = V(e.x + Math.sin(e.yaw) * 0.6, 1.44, e.z + Math.cos(e.yaw) * 0.6), b = V(e.aimAt.x, e.aimAt.y, e.aimAt.z), n = b.clone().sub(a).normalize(); const L = a.distanceTo(b) + (locked ? 3 : 0); v.laser.position.copy(a).addScaledVector(n, L / 2); v.laser.lookAt(b.addScaledVector(n, 5)); const w = locked ? 0.035 : 0.014; v.laser.scale.set(w, w, L); v.glow.scale.setScalar(locked ? 1.6 : 0.5 + wind * 0.7); }
+        if (on) { const locked = e.t < D.lock, a = V(e.x + Math.sin(e.yaw) * 0.6, e.y + 1.44, e.z + Math.cos(e.yaw) * 0.6), b = V(e.aimAt.x, e.aimAt.y, e.aimAt.z), n = b.clone().sub(a).normalize(); const L = a.distanceTo(b) + (locked ? 3 : 0); v.laser.position.copy(a).addScaledVector(n, L / 2); v.laser.lookAt(b.addScaledVector(n, 5)); const w = locked ? 0.035 : 0.014; v.laser.scale.set(w, w, L); v.glow.scale.setScalar(locked ? 1.6 : 0.5 + wind * 0.7); }
       }
       v.skin.emissive.setHex(e.flash > 0 ? 0xff5a3a : 0); v.skin.emissiveIntensity = e.flash * 6;
     }
@@ -521,7 +541,7 @@ export class View {
       v.t += dt; const f = Math.min(1, v.t / 0.45); v.body.rotation.x = -f * f * 1.5; v.body.rotation.z = f * 0.25 * v.spin; v.body.position.y = 0.12 * f * v.k; v.head.rotation.x = -0.3 * f; v.blob.visible = false;
       v.legs.forEach((l, i) => { l.p.rotation.x = -(i ? 0.5 : 0.15) * Math.sin(f * 2.2); l.q.rotation.x = (i ? 1 : 0.4) * f; }); if (v.type === 'runner') v.arms.forEach((a, i) => { a.p.rotation.x = -1.2 * f; a.p.rotation.z = (i ? 1 : -1) * 0.9 * f; }); else v.rig.rotation.x = 0.5 * f;
       v.skin.emissiveIntensity = 0;
-      if (v.t > 1.6) v.g.position.y = -(v.t - 1.6) * 0.8; if (v.t < 2.5) return true;
+      if (v.t > 1.6) v.g.position.y -= dt * 0.8; if (v.t < 2.5) return true;
       this.freeEnemy(v); return false;
     });
   }
@@ -553,7 +573,7 @@ export class View {
         else for (const x of [-0.14, 0, 0.14]) this.mesh('tube', P.y, 0.04, 0.24, 0.04, x, 0.2, 0, g, false);
         this.sprite(good ? 0x4fe08f : 0xffc040, 1.8, g, 0, 0, 0, 0.45); this.scene.add(g); this.swapMaterials(g); this.pickups.set(k.id, g);
       }
-      g.position.set(k.x, 0.6 + Math.sin(t * 2.4 + k.id) * 0.08, k.z); g.rotation.y = t * 1.4; g.visible = k.life > 6 || Math.sin(t * 14) > -0.3;
+      g.position.set(k.x, k.y + 0.6 + Math.sin(t * 2.4 + k.id) * 0.08, k.z); g.rotation.y = t * 1.4; g.visible = k.life > 6 || Math.sin(t * 14) > -0.3;
     }
     for (const [id, g] of this.pickups) if (!live.has(id)) { this.free(g); this.pickups.delete(id); }
   }

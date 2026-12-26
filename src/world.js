@@ -3,7 +3,7 @@ export const HALF = 26;
 // Kept off the containers' edge planes: a camera exactly on one can shade that face wrongly.
 export const START = { x: 0.1, z: 11.4 };
 export const SPAWNS = [[-23, -23], [23, -23], [-23, 23], [23, 23], [0, -23], [0, 23], [-23, 0], [23, 0]];
-export const SUPPLIES = [[-11, -7], [11, 7], [0, 5], [20, -20], [-20, 20]];
+export const SUPPLIES = [[-11, -7], [11, 7], [0, 5], [17, -14], [-17, 14], [0, -17], [16, 2, 2.6], [-16, -2, 2.6]]; // x, z, height
 
 const box = (kind, x, z, w, d, h, extra = {}) => ({
   kind, x, z, w, d, h, x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0: 0, y1: h, ...extra,
@@ -12,13 +12,23 @@ const box = (kind, x, z, w, d, h, extra = {}) => ({
 export function makeSolids() {
   const s = [];
   const container = (x, z, turned, color, stack = 1) =>
-    s.push(box('container', x, z, turned ? 2.5 : 6, turned ? 6 : 2.5, 2.6 * stack, { color, stack }));
+    s.push(box('container', x, z, turned ? 2.5 : 6, turned ? 6 : 2.5, 2.6 * stack, { color, stack, top: stack === 1 }));
+  // Hollow: two sides and a roof, with an end wall at -1 or 1, or none for a passage.
+  const hollow = (x, z, turned, color, back = 0) => {
+    const T = 0.12, side = 1.25 - T / 2, panel = (px, pz, w, d) => s.push(box('panel', px, pz, w, d, 2.48, { color }));
+    for (const k of [-1, 1]) if (turned) panel(x + k * side, z, T, 6); else panel(x, z + k * side, 6, T);
+    if (back) { if (turned) panel(x, z + back * (3 - T / 2), 2.26, T); else panel(x + back * (3 - T / 2), z, T, 2.26); }
+    s.push(box('roof', x, z, turned ? 2.5 : 6, turned ? 6 : 2.5, T, { color, back, turned, y0: 2.48, y1: 2.6, top: true }));
+  };
+  // A wooden ramp along z, high at the end that `ramp` points to.
+  const ramp = (x, z, dir) => s.push(box('ramp', x, z, 1.7, 5, 2.6, { ramp: dir }));
   container(-6, -5, false, 0, 2); container(6, 5, false, 1, 2);
   container(8, -8, true, 2); container(-8, 8, true, 3);
   container(-16, -2, true, 1); container(16, 2, true, 0);
-  container(0, -17, false, 3); container(0, 17, false, 2);
+  hollow(0, -17, false, 3); hollow(0, 17, false, 2);
   container(-17, -15, false, 2, 2); container(17, 15, false, 3, 2);
-  container(17, -14, true, 1); container(-17, 14, true, 0);
+  hollow(17, -14, true, 1, -1); hollow(-17, 14, true, 0, 1);
+  ramp(-16, 3.5, -1); ramp(16, -3.5, 1); ramp(8, -13.5, 1); ramp(-8, 13.5, -1);
   for (const [x, z] of [[0, 0], [-11, 3], [11, -3], [2, -11], [-3, 12.5], [11, -20], [-11, 20], [-21, 6], [21, -6]])
     s.push(box('crate', x, z, 1.8, 1.8, 1.1));
   for (const [x, z, t] of [[-10, -12, 0], [10, 12, 0], [-2, -5, 1], [2, 5, 1], [-22, -8, 0], [22, 8, 0]])
@@ -33,7 +43,13 @@ export function makeSolids() {
 export const makeBarrels = () => [[-2.4, 1.6], [4, -4], [-12, -3], [12, 1], [5, -19], [-5, 19], [13, -15], [-13, 15]]
   .map(([x, z]) => box('barrel', x, z, 0.75, 0.75, 1.1, { hp: 0 }));
 
-/** Distance along a unit ray to a box, or Infinity. */
+/** Height of a solid's upper surface at a point: only ramps vary. */
+export function topAt(b, x, z) {
+  return b.ramp ? b.h * Math.max(0, Math.min(1, (b.ramp > 0 ? z - b.z0 : b.z1 - z) / b.d)) : b.y1;
+}
+export const contains = (b, p, r = 0) => p.x > b.x0 - r && p.x < b.x1 + r && p.z > b.z0 - r && p.z < b.z1 + r && p.y > b.y0 - r && p.y < topAt(b, p.x, p.z) + r;
+
+/** Distance along a unit ray to a box or ramp, or Infinity. */
 export function rayBox(o, d, b) {
   let t0 = 0, t1 = Infinity;
   for (const [p, v, lo, hi] of [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]]) {
@@ -41,6 +57,11 @@ export function rayBox(o, d, b) {
     let a = (lo - p) / v, c = (hi - p) / v;
     if (a > c) [a, c] = [c, a];
     t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+    if (t0 > t1) return Infinity;
+  }
+  if (b.ramp) { // cut the box with the sloped plane
+    const k = b.ramp * b.h / b.d, f = o.y - (b.ramp > 0 ? o.z - b.z0 : b.z1 - o.z) * b.h / b.d, g = d.y - k * d.z;
+    if (Math.abs(g) < 1e-9) { if (f > 0) return Infinity; } else if (g > 0) t1 = Math.min(t1, -f / g); else t0 = Math.max(t0, -f / g);
     if (t0 > t1) return Infinity;
   }
   return t0;
@@ -81,11 +102,12 @@ export function canSee(a, b, solids) {
   return !solids.some((s) => rayBox(a, d, s) < len);
 }
 
-/** Push an upright circle out of every solid it overlaps vertically. */
-export function pushOut(p, r, y0, y1, solids) {
+/** Push an upright circle out of every solid it overlaps vertically; edges up to `step` high are walked over. */
+export function pushOut(p, r, y0, y1, solids, step = 0.001) {
   for (const b of solids) {
-    if (y0 >= b.y1 - 0.001 || y1 <= b.y0) continue;
+    if (y1 <= b.y0) continue;
     const cx = Math.max(b.x0, Math.min(p.x, b.x1)), cz = Math.max(b.z0, Math.min(p.z, b.z1));
+    if (y0 >= topAt(b, cx, cz) - (b.ramp ? 0.4 : step)) continue;
     const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
     if (d2 >= r * r) continue;
     if (d2 > 1e-9) { const d = Math.sqrt(d2); p.x = cx + dx / d * r; p.z = cz + dz / d * r; continue; }
@@ -95,68 +117,86 @@ export function pushOut(p, r, y0, y1, solids) {
   }
 }
 
-/** Breadth-first distance to a goal over a 1 m grid. Every enemy shares it. */
+/** Highest floor under a point that feet at height y can stand on. */
+export function floorAt(x, z, y, r, solids, step = 0.05) {
+  let floor = 0;
+  for (const b of solids) if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) {
+    const t = topAt(b, x, z); if (t <= y + (b.ramp ? 0.45 : step)) floor = Math.max(floor, t);
+  }
+  return floor;
+}
+
+/** Ways to walk, on two layers: 0 is the ground and ramps, 1 is the top of containers.
+ *  Cells link when their heights are within one step, so ramps join the layers by themselves. */
+const LINK = 0.6;
 export class FlowField {
   constructor() {
-    this.n = HALF * 2;
-    this.blocked = new Uint8Array(this.n * this.n);
-    this.dist = new Int32Array(this.n * this.n);
+    this.n = HALF * 2; this.size = this.n * this.n;
+    this.height = new Float32Array(this.size * 2); // NaN = no floor here
+    this.dist = new Int32Array(this.size * 2);
   }
   cell(v) { return Math.max(0, Math.min(this.n - 1, Math.floor(v + HALF))); }
-  setSolids(solids, r = 0.7) {
+  mid(i) { return i - HALF + 0.5; }
+  setSolids(solids, r = 0.6) {
+    const low = solids.filter((b) => b.y0 < 2), tops = solids.filter((b) => b.top), ramps = solids.filter((b) => b.ramp);
+    const within = (b, x, z) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
     for (let j = 0; j < this.n; j++) for (let i = 0; i < this.n; i++) {
-      const x = i - HALF + 0.5, z = j - HALF + 0.5;
-      this.blocked[j * this.n + i] = solids.some((b) =>
-        x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) ? 1 : 0;
+      const x = this.mid(i), z = this.mid(j), c = j * this.n + i, ramp = ramps.find((b) => within(b, x, z)), top = tops.find((b) => within(b, x, z));
+      const blocked = low.some((b) => x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r
+        && topAt(b, x, Math.max(b.z0, Math.min(z, b.z1))) > 0.45);
+      this.height[c] = ramp ? topAt(ramp, x, z) : blocked ? NaN : 0;
+      this.height[c + this.size] = top ? top.y1 : NaN;
     }
   }
-  nearestFree(x, z) {
+  /** The node of cell (i, j) reachable from height h in one step, or -1. */
+  link(i, j, h, step = LINK) {
+    if (i < 0 || j < 0 || i >= this.n || j >= this.n) return -1;
+    const c = j * this.n + i, a = Math.abs(this.height[c] - h), b = Math.abs(this.height[c + this.size] - h);
+    if (b <= step && !(a <= b)) return c + this.size;
+    return a <= step ? c : -1;
+  }
+  nearestFree(x, z, y = 0, reached = false) {
     const ci = this.cell(x), cj = this.cell(z);
     let best = -1, bd = Infinity;
     for (let j = Math.max(0, cj - 5); j <= Math.min(this.n - 1, cj + 5); j++)
-      for (let i = Math.max(0, ci - 5); i <= Math.min(this.n - 1, ci + 5); i++) {
-        if (this.blocked[j * this.n + i]) continue;
-        const d = (i - HALF + 0.5 - x) ** 2 + (j - HALF + 0.5 - z) ** 2;
-        if (d < bd) { bd = d; best = j * this.n + i; }
-      }
+      for (let i = Math.max(0, ci - 5); i <= Math.min(this.n - 1, ci + 5); i++)
+        for (const m of [j * this.n + i, j * this.n + i + this.size]) {
+          const h = this.height[m];
+          if (h !== h || (reached && this.dist[m] < 0)) continue;
+          const d = (this.mid(i) - x) ** 2 + (this.mid(j) - z) ** 2 + 6 * (h - y) ** 2;
+          if (d < bd) { bd = d; best = m; }
+        }
     return best;
   }
-  build(x, z) {
+  build(x, z, y = 0) {
     this.dist.fill(-1);
-    const start = this.nearestFree(x, z);
+    const start = this.nearestFree(x, z, y);
     if (start < 0) return;
     const q = [start], n = this.n;
     this.dist[start] = 0;
     for (let k = 0; k < q.length; k++) {
-      const c = q[k], i = c % n, j = (c / n) | 0;
+      const c = q[k], f = c % this.size, i = f % n, j = (f / n) | 0;
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const a = i + di, b = j + dj;
-        if (a < 0 || b < 0 || a >= n || b >= n) continue;
-        const m = b * n + a;
-        if (this.dist[m] >= 0 || this.blocked[m]) continue;
-        this.dist[m] = this.dist[c] + 1; q.push(m);
+        const m = this.link(i + di, j + dj, this.height[c]);
+        if (m >= 0 && this.dist[m] < 0) { this.dist[m] = this.dist[c] + 1; q.push(m); }
       }
     }
   }
-  /** Unit direction from (x, z) downhill to the goal, or null when there. */
-  direction(x, z) {
-    const n = this.n;
-    let i = this.cell(x), j = this.cell(z), c = j * n + i;
-    if (this.dist[c] < 0) {
-      c = this.nearestFree(x, z);
-      if (c < 0) return null;
-      return toward(x, z, c % n - HALF + 0.5, ((c / n) | 0) - HALF + 0.5);
-    }
+  distAt(x, z, y = 0) { const m = this.link(this.cell(x), this.cell(z), y, 1); return m < 0 ? -1 : this.dist[m]; }
+  /** Unit direction from (x, z) at height y downhill to the goal, or null when there. */
+  direction(x, z, y = 0) {
+    const n = this.n, i = this.cell(x), j = this.cell(z);
+    const go = (m) => { const f = m % this.size; return toward(x, z, this.mid(f % n), this.mid((f / n) | 0)); };
+    const c = this.link(i, j, y, 1);
+    if (c < 0 || this.dist[c] < 0) { const m = this.nearestFree(x, z, y, true); return m < 0 ? null : go(m); }
+    const h = this.height[c], at = (di, dj) => { const m = this.link(i + di, j + dj, h); return m >= 0 && this.dist[m] >= 0 ? m : -1; };
     let best = c;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      const a = i + di, b = j + dj;
-      if (a < 0 || b < 0 || a >= n || b >= n) continue;
-      const m = b * n + a;
-      if (this.dist[m] < 0 || (di && dj && (this.dist[j * n + a] < 0 || this.dist[b * n + i] < 0))) continue;
+      const m = at(di, dj);
+      if (m < 0 || (di && dj && (at(di, 0) < 0 || at(0, dj) < 0))) continue;
       if (this.dist[m] < this.dist[best]) best = m;
     }
-    if (best === c) return null;
-    return toward(x, z, best % n - HALF + 0.5, ((best / n) | 0) - HALF + 0.5);
+    return best === c ? null : go(best);
   }
 }
 function toward(x, z, tx, tz) {

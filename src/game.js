@@ -1,7 +1,7 @@
 // The whole simulation. It knows nothing about three.js or the DOM; the view
 // reads its state and drains `events` every frame.
 import {
-  PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, REACTION, MAX_SHOOTERS, MAX_ALIVE, WAVE_BREAK, BARREL, GRENADE,
+  PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, REACTION, DIFFICULTY, MAX_ALIVE, WAVE_BREAK, BARREL, GRENADE,
   COMBO_TIME, waveList, damageAt,
 } from './config.js';
 import {
@@ -13,9 +13,11 @@ const MAX_STEP = 1 / 60;
 const STEP = 0.35; // ledges this low are walked over, which also joins ramps to roofs
 
 export class Game {
-  constructor(rng = Math.random) { this.rng = rng; this.field = new FlowField(); this.reset(); }
+  constructor(rng = Math.random) { this.rng = rng; this.difficulty = 'normal'; this.field = new FlowField(); this.reset(); }
 
-  reset() {
+  /** A new run. The difficulty stays fixed until the next one. */
+  reset(difficulty = this.difficulty) {
+    this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = DIFFICULTY[this.difficulty]; this.rockets = [];
     this.time = 0; this.over = false; this.events = [];
     this.player = { x: START.x, y: 0, z: START.z, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: PLAYER.hp, grounded: true, ads: 0, sprinting: false };
     this.recoil = { up: 0, side: 0 };
@@ -68,6 +70,7 @@ export class Game {
     this.movePlayer(dt, input);
     this.updateWeapon(dt, input);
     this.updateGrenades(dt, input);
+    this.updateRockets(dt);
     this.updateWaves(dt);
     this.updateEnemies(dt);
     this.updateShots(dt);
@@ -77,13 +80,13 @@ export class Game {
 
   movePlayer(dt, input) {
     const p = this.player;
-    p.ads = clamp(p.ads + (input.ads && this.reloadLeft <= 0 ? dt : -dt) / 0.16, 0, 1);
+    p.ads = clamp(p.ads + (input.ads && !this.def.melee && this.reloadLeft <= 0 ? dt : -dt) / 0.16, 0, 1);
     let mx = input.moveX || 0, mf = input.moveF || 0;
     const len = Math.hypot(mx, mf); if (len > 1) { mx /= len; mf /= len; }
     p.sprinting = !!input.sprint && mf > 0.3 && !input.ads && !input.fire;
-    const speed = p.sprinting ? PLAYER.sprint : p.ads > 0.5 ? PLAYER.adsSpeed : PLAYER.walk;
+    const speed = p.sprinting ? PLAYER.sprint : p.ads > 0.5 ? PLAYER.adsSpeed : PLAYER.walk, boost = this.def.moveBonus || 1;
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
-    const tx = (-s * mf + c * mx) * speed, tz = (-c * mf - s * mx) * speed;
+    const tx = (-s * mf + c * mx) * speed * boost, tz = (-c * mf - s * mx) * speed * boost;
     const dvx = tx - p.vx, dvz = tz - p.vz, dv = Math.hypot(dvx, dvz);
     const max = (p.grounded ? PLAYER.accel : PLAYER.airAccel) * dt, k = dv > max ? max / dv : 1;
     p.vx += dvx * k; p.vz += dvz * k;
@@ -156,13 +159,61 @@ export class Game {
     return (d.spread + this.bloom + move * d.moveSpread) * (1 - p.ads * (d.adsSteady ?? (d.pellets > 1 ? 0.35 : 0.7)));
   }
 
+  aimDir(yaw = this.player.yaw + this.recoil.side, pitch = this.player.pitch + this.recoil.up) {
+    pitch = clamp(pitch, -1.56, 1.56);
+    return { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+  }
+
+  stab() {
+    const d = this.def, o = this.eye, dir = this.aimDir(); let best = null, bd = d.cone;
+    for (const e of this.enemies) {
+      const D = ENEMIES[e.type], dx = e.x - o.x, dz = e.z - o.z, flat = Math.hypot(dx, dz) || 1e-3;
+      if (flat > d.reach + D.radius || Math.abs(e.y - this.player.y) > 1.7) continue;
+      const off = Math.acos(clamp((dx * -Math.sin(this.player.yaw) + dz * -Math.cos(this.player.yaw)) / flat, -1, 1));
+      if (off < bd && canSee(o, { x: e.x, y: e.y + D.height * 0.65, z: e.z }, this.solids)) { bd = off; best = e; }
+    }
+    const wall = rayWorld(o, dir, this.solids, d.reach);
+    this.emit('slash', { hit: !!best, wall: !best && wall.solid ? { x: o.x + dir.x * wall.t, y: o.y + dir.y * wall.t, z: o.z + dir.z * wall.t } : null });
+    this.lastShot = this.time;
+    if (!best) return;
+    // Behind means the victim faces away from the player.
+    const dx = this.player.x - best.x, dz = this.player.z - best.z, back = (Math.sin(best.yaw) * dx + Math.cos(best.yaw) * dz) / (Math.hypot(dx, dz) || 1) < -0.35;
+    this.hurtEnemy(best, back ? d.backstab : d.damage, back, { x: best.x, y: best.y + ENEMIES[best.type].height * 0.65, z: best.z });
+  }
+
+  launch() {
+    const a = this.rng() * Math.PI * 2, r = Math.sqrt(this.rng()) * this.spread(), d = this.aimDir(this.player.yaw + this.recoil.side + Math.cos(a) * r, this.player.pitch + this.recoil.up + Math.sin(a) * r);
+    this.rockets.push({ id: this.nextId++, ...this.eye, dx: d.x, dy: d.y, dz: d.z, age: 0 });
+    this.fired++; this.emit('launch');
+  }
+  updateRockets(dt) {
+    const W = WEAPONS.rpg, going = [], bangs = [];
+    for (const k of this.rockets) {
+      const d = { x: k.dx, y: k.dy, z: k.dz }, step = W.rocket * dt; let t = rayWorld(k, d, this.solids, step).t, hit = t < step;
+      for (const e of this.enemies) { const D = ENEMIES[e.type], h = rayCylinder(k, d, e.x, e.z, D.radius + 0.12, e.y, e.y + D.height); if (h <= t) { t = h; hit = true; } }
+      const go = hit ? Math.max(0, t - 0.15) : step; k.x += d.x * go; k.y += d.y * go; k.z += d.z * go; k.age += dt;
+      if (hit || k.age > 4) bangs.push(k); else going.push(k);
+    }
+    this.rockets = going;
+    for (const k of bangs) { const n = this.kills; this.blast(k, W); if (this.kills > n) this.landed++; }
+  }
+
+  /** Recoil and rhythm shared by everything that shoots. */
+  kickBack() {
+    const d = this.def, [up, side] = d.recoil[this.shotIndex % d.recoil.length], k = 1 - this.player.ads * 0.3;
+    this.recoil.up = Math.min(this.recoil.up + up * k, 0.16); this.recoil.side += side * k;
+    this.bloom = Math.min(this.bloom + d.bloom, d.maxBloom);
+    this.shotIndex++; this.lastShot = this.time;
+  }
+
   fire() {
+    if (this.def.melee) { this.stab(); return; }
+    if (this.def.rocket) { this.launch(); this.kickBack(); return; }
     const d = this.def, p = this.player, o = this.eye, spread = this.spread(), rays = [];
     const hits = new Map(); let landed = false;
     for (let i = 0; i < d.pellets; i++) {
       const a = this.rng() * Math.PI * 2, r = Math.sqrt(this.rng()) * spread; // uniform disc
-      const yaw = p.yaw + this.recoil.side + Math.cos(a) * r, pitch = clamp(p.pitch + this.recoil.up + Math.sin(a) * r, -1.56, 1.56);
-      const dir = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+      const dir = this.aimDir(p.yaw + this.recoil.side + Math.cos(a) * r, p.pitch + this.recoil.up + Math.sin(a) * r);
       const w = rayWorld(o, dir, this.solids);
       let t = w.t, enemy = null, head = false;
       for (const e of this.enemies) {
@@ -183,10 +234,7 @@ export class Game {
     this.emit('fire', { weapon: this.weapon, rays });
     for (const [e, h] of hits) this.hurtEnemy(e, h.dmg, h.head, h.at);
     for (const b of [...this.barrels]) if (b.hp <= 0) this.explode(b);
-    const [up, side] = d.recoil[this.shotIndex % d.recoil.length], k = 1 - p.ads * 0.3;
-    this.recoil.up = Math.min(this.recoil.up + up * k, 0.16); this.recoil.side += side * k;
-    this.bloom = Math.min(this.bloom + d.bloom, d.maxBloom);
-    this.shotIndex++; this.lastShot = this.time;
+    this.kickBack();
   }
 
   hurtEnemy(e, dmg, head, at) {
@@ -198,7 +246,7 @@ export class Game {
     this.enemies.splice(this.enemies.indexOf(e), 1);
     this.kills++; if (head) this.headshots++;
     this.combo++; this.comboLeft = COMBO_TIME;
-    const pts = Math.round((ENEMIES[e.type].score + (head ? 50 : 0)) * Math.min(3, 1 + (this.combo - 1) * 0.25));
+    const pts = Math.round((ENEMIES[e.type].score + (head ? 50 : 0)) * Math.min(3, 1 + (this.combo - 1) * 0.25) * this.diff.score);
     this.score += pts;
     this.emit('kill', { enemy: e, head, points: pts, combo: this.combo });
     const roll = this.rng();
@@ -258,7 +306,7 @@ export class Game {
   updateWaves(dt) {
     if (this.breakLeft > 0) {
       if ((this.breakLeft -= dt) > 0) return;
-      this.wave++; this.queue = waveList(this.wave);
+      this.wave++; this.queue = waveList(this.wave, this.diff.count);
       for (let i = this.queue.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]]; }
       this.spawnIn = 0; this.emit('wave', { n: this.wave });
       return;
@@ -266,7 +314,7 @@ export class Game {
     if (this.queue.length) {
       if ((this.spawnIn -= dt) <= 0 && this.enemies.length < MAX_ALIVE) { this.spawn(this.queue.pop()); this.spawnIn = Math.max(0.45, 1.3 - this.wave * 0.06); }
     } else if (!this.enemies.length) {
-      this.breakLeft = WAVE_BREAK; this.grenades = Math.min(GRENADE.max, this.grenades + 1); this.score += this.wave * 100;
+      this.breakLeft = WAVE_BREAK; this.grenades = Math.min(GRENADE.max, this.grenades + 1); this.score += Math.round(this.wave * 100 * this.diff.score);
       this.emit('cleared', { n: this.wave });
       this.placeBarrels();
       const spots = [...SUPPLIES].sort(() => this.rng() - 0.5);
@@ -281,7 +329,7 @@ export class Game {
       at = far[Math.floor(this.rng() * far.length)];
     }
     const e = {
-      id: this.nextId++, type, x: at[0] + this.rng() - 0.5, z: at[1] + this.rng() - 0.5, y: 0, vy: 0, yaw: 0, hp: D.hp, state: 'spawn', t: 0.8,
+      id: this.nextId++, type, x: at[0] + this.rng() - 0.5, z: at[1] + this.rng() - 0.5, y: 0, vy: 0, yaw: 0, hp: D.hp * this.diff.hp, windup: D.windup * this.diff.windup, state: 'spawn', t: 0.8,
       seen: 0, cool: 0.4 + this.rng(), burst: 0, shotsFired: 0, flash: 0, strafe: this.rng() < 0.5 ? -1 : 1, strafeT: 1, moving: 0,
     };
     e.yaw = Math.atan2(p.x - e.x, p.z - e.z);
@@ -308,25 +356,25 @@ export class Game {
         if ((e.t -= dt) <= 0) {
           if (D.melee) {
             this.emit('melee', { x: e.x, z: e.z });
-            if (dist < D.range + 0.45 && level) this.hurtPlayer(D.damage, e.x, e.z);
-            e.state = 'move'; e.cool = this.range(D.cooldown);
+            if (dist < D.range + 0.45 && level) this.hurtPlayer(D.damage * this.diff.damage, e.x, e.z);
+            e.state = 'move'; e.cool = this.range(D.cooldown) * this.diff.cooldown;
           } else { e.state = 'burst'; e.burst = D.burst; e.t = 0; }
         }
       } else if (e.state === 'burst') {
         if ((e.t -= dt) <= 0) {
           this.enemyShoot(e, D, chest); e.t = 0.16;
-          if (--e.burst <= 0) { e.state = 'move'; e.cool = this.range(D.cooldown); }
+          if (--e.burst <= 0) { e.state = 'move'; e.cool = this.range(D.cooldown) * this.diff.cooldown; }
         }
       } else {
         const inRange = dist < D.range && (D.melee ? level && (sees || rise > 0.5) : sees);
-        if (inRange && e.cool <= 0 && (D.melee || (e.seen > REACTION && shooters < MAX_SHOOTERS))) {
-          e.state = 'windup'; e.t = D.windup; if (!D.melee) shooters++;
+        if (inRange && e.cool <= 0 && (D.melee || (e.seen > REACTION && shooters < this.diff.shooters))) {
+          e.state = 'windup'; e.t = e.windup; if (!D.melee) shooters++;
           this.emit('windup', { id: e.id, x: e.x, z: e.z, melee: !!D.melee, sniper: !!D.lock });
         } else if (D.melee ? dist > 1.15 || !level : !(inRange && dist < D.range * 0.75)) {
           // The grid ends a step short of a crate, so melee closes the last metres directly.
           const close = D.melee && dist < 3.4 && level && (sees || rise > 0.5) ? { x: dx / dist, z: dz / dist } : null;
           const dir = close || this.field.direction(e.x, e.z, e.y) || (sees && level ? { x: dx / dist, z: dz / dist } : null);
-          if (dir) { vx = dir.x * D.speed; vz = dir.z * D.speed; if (!sees) face = Math.atan2(dir.x, dir.z); }
+          if (dir) { vx = dir.x * D.speed * this.diff.speed; vz = dir.z * D.speed * this.diff.speed; if (!sees) face = Math.atan2(dir.x, dir.z); }
         } else if (!D.melee) {
           if ((e.strafeT -= dt) <= 0) { e.strafe *= -1; e.strafeT = 1 + this.rng() * 1.5; }
           vx = dz / dist * e.strafe * D.speed * 0.55; vz = -dx / dist * e.strafe * D.speed * 0.55;
@@ -357,7 +405,7 @@ export class Game {
     const dx = a.x - o.x, dy = a.y - o.y, dz = a.z - o.z, l = Math.hypot(dx, dy, dz) || 1, d = { x: dx / l, y: dy / l, z: dz / l };
     const wall = rayWorld(o, d, this.solids).t, hit = rayCylinder(o, d, p.x, p.z, PLAYER.radius, p.y, p.y + PLAYER.height), t = Math.min(wall, hit);
     this.emit('snipe', { ...o, at: { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t } });
-    if (hit < wall) this.hurtPlayer(D.damage, e.x, e.z);
+    if (hit < wall) this.hurtPlayer(D.damage * this.diff.damage, e.x, e.z);
   }
 
   enemyShoot(e, D, chest) {
@@ -367,7 +415,7 @@ export class Game {
     // The first volleys miss on purpose, then the aim tightens.
     const err = e.shotsFired < D.burst ? 0.09 : 0.03, a = (this.rng() < 0.5 ? -1 : 1) * err * (0.5 + this.rng() * 0.5);
     const c = Math.cos(a), s = Math.sin(a), v = D.shotSpeed;
-    this.shots.push({ id: this.nextId++, x: o.x, y: o.y, z: o.z, vx: (dx * c - dz * s) / l * v, vy: dy / l * v, vz: (dx * s + dz * c) / l * v, r: D.shotR, dmg: D.damage, life: 4, fx: e.x, fz: e.z });
+    this.shots.push({ id: this.nextId++, x: o.x, y: o.y, z: o.z, vx: (dx * c - dz * s) / l * v, vy: dy / l * v, vz: (dx * s + dz * c) / l * v, r: D.shotR, dmg: D.damage * this.diff.damage, life: 4, fx: e.x, fz: e.z });
     e.shotsFired++; this.emit('enemyFire', { ...o, heavy: e.type === 'heavy' });
   }
 
@@ -392,7 +440,7 @@ export class Game {
       else {
         let took = this.grenades < GRENADE.max;
         this.grenades = Math.min(GRENADE.max, this.grenades + 1);
-        for (const [id, n] of [['rifle', 60], ['shotgun', 12], ['sniper', 5]]) {
+        for (const [id, n] of [['rifle', 60], ['shotgun', 12], ['sniper', 5], ['rpg', 1]]) {
           const g = this.guns[id], full = WEAPONS[id].reserve; took ||= g.reserve < full; g.reserve = Math.min(full, g.reserve + n);
         }
         if (!took) return true;

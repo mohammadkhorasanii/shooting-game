@@ -84,7 +84,7 @@ export class View {
     this.sway = { x: 0, y: 0 }; this.lastLook = { yaw: 0, pitch: 0 };
     this.glow = glowTex();
     this.geo = { box: new THREE.BoxGeometry(1, 1, 1), round: new RoundedBoxGeometry(1, 1, 1, 3, 0.16), ball: new THREE.SphereGeometry(1, 18, 12), tube: new THREE.CylinderGeometry(1, 1, 1, 14) };
-    this.enemies = new Map(); this.shots = new Map(); this.pickups = new Map(); this.barrels = new Map(); this.grenades = new Map(); this.dying = [];
+    this.enemies = new Map(); this.shots = new Map(); this.pickups = new Map(); this.barrels = new Map(); this.grenades = new Map(); this.rockets = new Map(); this.dying = [];
     this.buildSky(); this.buildLights(); this.buildEffects(); this.buildGuns();
     this.setQuality(quality);
   }
@@ -377,9 +377,16 @@ export class View {
       m('round', wood, 0.055, 0.1, 0.3, 0, -0.04, 0.28).rotation.x = 0.12; m('box', paint, 0.012, 0.018, 0.012, 0, 0.058, -0.7); m('round', wood, 0.045, 0.12, 0.06, 0, -0.1, 0.12).rotation.x = -0.4;
       hand(g, 0.01, -0.11, 0.13, 0.35, 0.1); g.left = hand(g, -0.015, -0.06, -0.4, 0.5, -0.5);
     });
-    make('pistol', [0, 0.03, -0.3], (m, g) => {
-      g.slide = m('round', steel, 0.045, 0.055, 0.3, 0, 0.03, -0.12); m('round', dark, 0.042, 0.04, 0.26, 0, -0.01, -0.11); m('round', dark, 0.042, 0.15, 0.065, 0, -0.08, 0.02).rotation.x = -0.2; m('box', paint, 0.008, 0.014, 0.008, 0, 0.063, -0.25);
-      for (const x of [-0.012, 0.012]) m('box', dark, 0.008, 0.014, 0.008, x, 0.063, 0.01); hand(g, 0.005, -0.09, 0.035, 0.35, 0.05); g.left = hand(g, -0.03, -0.1, 0.02, 0.4, -0.5);
+    make('knife', [0, 0, -0.3], (m, g) => {
+      const edge = std(0xdfe5ea, 0.25, 0.7); m('round', dark, 0.034, 0.042, 0.14, 0, 0, 0.02); m('round', steel, 0.075, 0.03, 0.02, 0, 0, -0.06); m('box', steel, 0.009, 0.046, 0.2, 0, 0.004, -0.17); m('box', edge, 0.005, 0.016, 0.2, 0, -0.024, -0.17);
+      const tip = m('box', steel, 0.0088, 0.036, 0.036, 0, 0.0, -0.268); tip.rotation.x = Math.PI / 4; hand(g, 0.004, -0.012, 0.03, 0.15, 0.05);
+    });
+    make('rpg', [0, 0, -0.75], (m, g) => {
+      const olive = std(0x59633f, 0.7), red = std(0xb8402c, 0.5); barrel(m, olive, 0.05, 0.95, 0, 0.02); barrel(m, wood, 0.058, 0.3, 0, 0.12); barrel(m, dark, 0.066, 0.07, 0, 0.5); barrel(m, dark, 0.056, 0.05, 0, -0.45);
+      m('round', dark, 0.04, 0.14, 0.055, 0, -0.11, -0.06).rotation.x = -0.25; m('round', dark, 0.04, 0.12, 0.05, 0, -0.1, -0.3); m('box', dark, 0.012, 0.09, 0.014, 0, 0.085, -0.36); m('box', dark, 0.03, 0.05, 0.02, 0, 0.075, -0.05);
+      g.round = new THREE.Group(); g.add(g.round); const add = (...a) => this.mesh(...a, g.round, false);
+      add('tube', olive, 0.028, 0.14, 0.028, 0, 0, -0.54).rotation.x = Math.PI / 2; add(new THREE.CylinderGeometry(0.02, 1, 1, 14), red, 0.066, 0.17, 0.066, 0, 0, -0.7).rotation.x = -Math.PI / 2; add(new THREE.CylinderGeometry(1, 0.45, 1, 14), olive, 0.066, 0.06, 0.066, 0, 0, -0.59).rotation.x = -Math.PI / 2;
+      hand(g, 0.01, -0.12, -0.03, 0.35, 0.1); g.left = hand(g, -0.02, -0.1, -0.29, 0.5, -0.5);
     });
     make('sniper', [0, 0.02, -1.02], (m, g) => {
       const green = std(0x55603f, 0.75);
@@ -387,7 +394,7 @@ export class View {
       barrel(m, dark, 0.02, 0.26, 0.095, -0.04); barrel(m, dark, 0.03, 0.08, 0.095, -0.19); barrel(m, dark, 0.026, 0.05, 0.095, 0.1); for (const z of [-0.1, 0.03]) m('box', steel, 0.02, 0.04, 0.02, 0, 0.055, z);
       g.bolt = m('round', steel, 0.05, 0.016, 0.016, 0.045, 0.02, 0.05); m('round', green, 0.045, 0.12, 0.06, 0, -0.1, 0.12).rotation.x = -0.35; hand(g, 0.01, -0.11, 0.13, 0.35, 0.1); g.left = hand(g, -0.02, -0.06, -0.36, 0.5, -0.5);
     });
-    this.sightY = { sniper: 0.095, rifle: 0.087, shotgun: 0.068, pistol: 0.07 };
+    this.sightY = { sniper: 0.095, rifle: 0.087, shotgun: 0.068, knife: 0, rpg: 0.13 };
     this.current = 'rifle';
   }
 
@@ -406,7 +413,7 @@ export class View {
 
   clear() {
     for (const v of this.enemies.values()) this.freeEnemy(v); this.enemies.clear();
-    for (const map of [this.shots, this.pickups, this.barrels, this.grenades]) { for (const v of map.values()) this.free(v); map.clear(); }
+    for (const map of [this.shots, this.pickups, this.barrels, this.grenades, this.rockets]) { for (const v of map.values()) this.free(v); map.clear(); }
     for (const d of this.dying) this.freeEnemy(d); this.dying = []; this.trauma = 0; this.holes.count = 0; this.holeNext = 0; this.current = null;
   }
   free(o) { this.scene.remove(o); o.traverse((m) => { if (m.isSprite) m.material.dispose(); }); }
@@ -437,6 +444,8 @@ export class View {
       this.puff({ ...e, y: 1 }, 0xfff0c0, 5, 0.18, 1.5); this.puff({ ...e, y: 1.2 }, 0xff7a2a, 7, 0.45, 1.5, 0.9); for (let i = 0; i < 5; i++) this.puff({ x: e.x + Math.random() * 3 - 1.5, y: 1 + Math.random() * 2, z: e.z + Math.random() * 3 - 1.5 }, 0xa05038, 3, 0.7 + Math.random() * 0.4, 2, 0.4);
       this.boom.position.set(e.x, 1.6, e.z); this.boomT = 0.4; const d = Math.hypot(e.x - game.player.x, e.z - game.player.z); this.trauma = Math.min(1, this.trauma + Math.max(0.15, 1 - d / 18));
     } else if (e.type === 'hurt') this.trauma = Math.min(1, this.trauma + 0.35);
+    else if (e.type === 'slash') { if (e.wall) this.burst(e.wall, 5, 0xffd890, 2.5, 0.025, 0.3); if (e.hit) this.trauma = Math.min(1, this.trauma + 0.15); }
+    else if (e.type === 'launch') { this.kick = 1.3; this.muzzleT = 0.06; this.trauma = Math.min(1, this.trauma + WEAPONS.rpg.shake); this.guns.rpg.fire.scale.setScalar(0.8); const f = V(0, 0, 0.9).applyEuler(cam.rotation).add(cam.position); this.burst(f, 12, 0xb9aca0, 2.5, 0.1, 0.8, 0.5); }
     else if (e.type === 'throw') this.swap = 0.75;
     else if (e.type === 'snipe') { this.tracer(V(e.x, e.y, e.z), V(e.at.x, e.at.y, e.at.z), 0.14, 0.035); this.puff(e, 0xffd090, 1.4, 0.1, 1.2); this.burst(e.at, 6, 0xffc777, 3, 0.04, 0.4); }
     else if (e.type === 'land') this.landDip = Math.min(0.12, e.speed * 0.012);
@@ -459,7 +468,7 @@ export class View {
   /** dt is 0 while paused; real is always wall time. */
   update(game, dt, menu) {
     this.t += dt; const p = game.player, cam = this.camera, t = this.t;
-    this.syncBarrels(game); this.syncEnemies(game, dt); this.syncShots(game); this.syncGrenades(game, t); this.syncPickups(game, t); this.updateEffects(dt);
+    this.syncBarrels(game); this.syncEnemies(game, dt); this.syncShots(game); this.syncGrenades(game, t); this.syncRockets(game, dt); this.syncPickups(game, t); this.updateEffects(dt);
     if (menu) {
       this.menuT = (this.menuT || 0) + dt; const a = Math.sin(this.menuT * 0.15) * 1.2; cam.position.set(3.5 + a, 2.3, 14.5); cam.lookAt(2.2, 2.3, 0); cam.fov = THREE.MathUtils.radToDeg(this.vfov(80));
     } else {
@@ -498,7 +507,11 @@ export class View {
     if (g.left) g.left.position.y = (g.leftY ??= g.left.position.y) - Math.sin(Math.min(1, rel * 1.5) * Math.PI) * 0.16;
     if (g.pump) { const s = (game.time - game.lastShot - 0.2) / 0.4; g.pump.position.z = -0.4 + (s > 0 && s < 1 ? Math.sin(s * Math.PI) * 0.13 : 0); }
     if (g.bolt) { const s = (game.time - game.lastShot - 0.35) / 0.55; g.bolt.position.z = 0.05 + (s > 0 && s < 1 ? Math.sin(s * Math.PI) * 0.08 : 0); }
-    if (g.slide) g.slide.position.z = -0.12 + this.kick * 0.04;
+    if (g.round) g.round.visible = game.gun.mag > 0 || rel > 0.55;
+    if (id === 'knife') { // draw back a little, then sweep across the view
+      const s = Math.min(1, (game.time - game.lastShot) / 0.34), a = s < 1 ? Math.sin(s * Math.PI) : 0;
+      g.position.x += 0.06 - a * 0.26; g.position.y += 0.03 + a * 0.1; g.position.z += 0.06 - a * 0.24; g.rotation.y += 0.25 + a * 0.75; g.rotation.x += 0.35 - a * 0.45; g.rotation.z += -0.25 + a * 1.1;
+    }
     g.fire.visible = this.muzzleT > 0;
   }
 
@@ -517,7 +530,7 @@ export class View {
       const crouch = air > 0 ? 0.5 : rise < 1 ? Math.sin((1 - rise) * 4 * Math.PI) * 0.7 : 0;
       v.legs.forEach((l, i) => { const a = i ? -1 : 1; l.p.rotation.x = -s * a * sw - crouch; l.q.rotation.x = 0.08 + Math.max(0, Math.cos(v.walk) * a) * sw * 1.5 + crouch * 1.7; });
       v.body.position.y = air * 4 + Math.abs(Math.cos(v.walk)) * 0.045 * v.amt - crouch * 0.18;
-      const wind = e.state === 'windup' ? 1 - Math.max(0, e.t) / D.windup : 0, hot = e.state === 'windup' || e.state === 'burst';
+      const wind = e.state === 'windup' ? 1 - Math.max(0, e.t) / e.windup : 0, hot = e.state === 'windup' || e.state === 'burst';
       v.body.rotation.y = s * 0.08 * v.amt; v.head.rotation.y = -v.body.rotation.y;
       if (D.melee) {
         const struck = e.state === 'move' && e.cool > 0.55 && e.t <= 0 && v.aim > 0.5; v.body.rotation.x = 0.2 * v.amt - wind * 0.15; v.head.rotation.x = -0.15 * v.amt;
@@ -549,6 +562,20 @@ export class View {
     const live = new Set();
     for (const s of game.shots) { live.add(s.id); let m = this.shots.get(s.id); if (!m) { const h = s.r > 0.12 ? 1 : 0; m = new THREE.Mesh(this.geo.ball, this.shotMat[h]); m.scale.set(s.r * 0.35, s.r * 0.35, s.r * 4.5); m.lookAt(s.vx, s.vy, s.vz); this.sprite(0xff8a3a, 10, m); this.scene.add(m); this.shots.set(s.id, m); } m.position.set(s.x, s.y, s.z); }
     for (const [id, m] of this.shots) if (!live.has(id)) { this.free(m); this.shots.delete(id); }
+  }
+  syncRockets(game, dt) {
+    for (const k of game.rockets) {
+      let g = this.rockets.get(k.id);
+      if (!g) {
+        g = new THREE.Group(); this.rocketMats ||= [std(0x59633f, 0.7), std(0xb8402c, 0.5)]; const m = (...a) => this.mesh(...a, g, false);
+        m('tube', this.rocketMats[0], 0.035, 0.4, 0.035, 0, 0, 0).rotation.x = Math.PI / 2; m('ball', this.rocketMats[1], 0.065, 0.065, 0.14, 0, 0, 0.24); m('box', this.rocketMats[0], 0.2, 0.01, 0.09, 0, 0, -0.18); m('box', this.rocketMats[0], 0.01, 0.2, 0.09, 0, 0, -0.18);
+        this.sprite(0xffa040, 1.3, g, 0, 0, -0.3); this.swapMaterials(g); g.lookAt(k.dx, k.dy, k.dz); this.scene.add(g); this.rockets.set(k.id, g);
+      }
+      // Drawn leaving the tube, then easing onto the true line of flight.
+      const o = Math.max(0, 1 - k.age * 5), yaw = game.player.yaw; g.position.set(k.x + Math.cos(yaw) * 0.18 * o, k.y - 0.16 * o, k.z - Math.sin(yaw) * 0.18 * o);
+      if (dt > 0) { const tail = { x: g.position.x - k.dx * 0.4, y: g.position.y - k.dy * 0.4, z: g.position.z - k.dz * 0.4 }; this.burst(tail, 2, 0xb9aca0, 0.5, 0.09, 0.8, 0.5); this.burst(tail, 1, 0xffb050, 0.8, 0.06, 0.25, 0); }
+    }
+    for (const [id, g] of this.rockets) if (!game.rockets.some((k) => k.id === id)) { this.free(g); this.rockets.delete(id); }
   }
   syncGrenades(game, t) {
     for (const n of game.thrown) {

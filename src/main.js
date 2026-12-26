@@ -1,7 +1,7 @@
 import { Game } from './game.js';
 import { View } from './view.js';
 import { Sound } from './audio.js';
-import { WEAPONS, WEAPON_ORDER, PLAYER } from './config.js';
+import { WEAPONS, WEAPON_ORDER, PLAYER, DIFFICULTY } from './config.js';
 import { HALF } from './world.js';
 
 const $ = (id) => document.getElementById(id), body = document.body;
@@ -10,8 +10,10 @@ const touch = matchMedia('(pointer: coarse)').matches; if (touch) body.classList
 
 // ---- settings
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const opt = { quality: 'auto', cap: 60, sens: 1, fov: 95, vol: 0.7, shake: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1, fps: false, ...store.get('dock.opt', {}) };
-let best = store.get('dock.best', 0);
+const opt = { quality: 'auto', level: 'normal', cap: 60, sens: 1, fov: 95, vol: 0.7, shake: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1, fps: false, ...store.get('dock.opt', {}) };
+if (!DIFFICULTY[opt.level]) opt.level = 'normal';
+// Best score per difficulty; the single score from earlier versions was played on normal.
+const best = store.get('dock.bests', null) ?? { normal: store.get('dock.best', 0) };
 // Integrated graphics (Intel UHD and the like) start in the light mode; "auto" can only step down from there.
 function weakGpu() {
   try {
@@ -51,7 +53,7 @@ addEventListener('keydown', (e) => {
   if (mode !== 'play') return;
   if (e.code === 'Escape' || e.code === 'KeyP') { pause(); return; }
   if (e.ctrlKey || e.metaKey) return;
-  if (!e.repeat) { if (e.code === 'Space') input.jump = true; if (e.code === 'KeyR') input.reload = true; if (e.code === 'KeyG') input.grenade = true; const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code); if (i >= 0) input.weapon = WEAPON_ORDER[i]; if (e.code === 'KeyQ') cycle(1); }
+  if (!e.repeat) { if (e.code === 'Space') input.jump = true; if (e.code === 'KeyR') input.reload = true; if (e.code === 'KeyG') input.grenade = true; const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code); if (i >= 0) input.weapon = WEAPON_ORDER[i]; if (e.code === 'KeyQ') cycle(1); }
   keys.add(e.code); e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -94,13 +96,24 @@ function lock() { // Where the frame refuses pointer lock, plain mouse movement 
 // ---- flow
 function play() {
   sound.start(); lock();
-  if (mode !== 'pause') { view.clear(); game.reset(); $('pops').textContent = ''; Object.assign(fx, blank()); }
+  if (mode !== 'pause') { view.clear(); game.reset(opt.level); $('pops').textContent = ''; Object.assign(fx, blank()); }
   releaseAll(); mode = 'play'; body.classList.remove('menu'); $('play').blur(); resetPace();
 }
-function showMenu(title, sub, button) { body.classList.add('menu'); $('title').textContent = title; $('sub').textContent = sub; $('play').textContent = button; $('restart').hidden = mode !== 'pause'; $('best').textContent = best ? `بهترین امتیاز: ${fa(best)}` : ''; }
-function pause() { if (mode !== 'play') return; mode = 'pause'; releaseAll(); $('stats').hidden = true; showMenu('مکث', `موج ${fa(game.wave)}، امتیاز ${fa(game.score)}`, 'ادامه'); if (document.pointerLockElement) document.exitPointerLock(); dirty = true; }
+const NOTES = { easy: 'دشمن کمتر و کندتر، ضربه‌ی سبک‌تر', normal: 'تعادل پیش‌فرض بازی', hard: 'دشمن بیشتر و سریع‌تر، امتیاز ۱٫۴ برابر', nightmare: 'بی‌رحم و شلوغ، امتیاز ۲ برابر' };
+for (const [id, d] of Object.entries(DIFFICULTY)) {
+  const l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('span');
+  Object.assign(i, { type: 'radio', name: 'level', value: id, id: 'level-' + id, checked: id === opt.level }); s.textContent = d.name; l.append(i, s); $('diff').append(l);
+  i.addEventListener('change', () => { opt.level = id; store.set('dock.opt', opt); showLevel(); });
+}
+function showLevel() {
+  const later = mode === 'pause' && opt.level !== game.difficulty;
+  $('diffnote').textContent = later ? 'با «شروع از اول» اعمال می‌شود.' : NOTES[opt.level];
+  $('best').textContent = best[opt.level] ? `بهترین امتیاز (${DIFFICULTY[opt.level].name}): ${fa(best[opt.level])}` : '';
+}
+function showMenu(title, sub, button) { body.classList.add('menu'); $('title').textContent = title; $('sub').textContent = sub; $('play').textContent = button; $('restart').hidden = mode !== 'pause'; showLevel(); }
+function pause() { if (mode !== 'play') return; mode = 'pause'; releaseAll(); $('stats').hidden = true; showMenu('مکث', `موج ${fa(game.wave)}، امتیاز ${fa(game.score)}، سختی ${game.diff.name}`, 'ادامه'); if (document.pointerLockElement) document.exitPointerLock(); dirty = true; }
 function finish() {
-  mode = 'over'; const record = game.score > best; if (record) { best = game.score; store.set('dock.best', best); } releaseAll(); freeLook = false; if (document.pointerLockElement) document.exitPointerLock();
+  mode = 'over'; const record = game.score > (best[game.difficulty] || 0); if (record) { best[game.difficulty] = game.score; store.set('dock.bests', best); } releaseAll(); freeLook = false; if (document.pointerLockElement) document.exitPointerLock();
   const acc = game.fired ? game.landed / game.fired * 100 : 0; $('stats').hidden = false;
   $('stats').innerHTML = [['امتیاز', fa(game.score)], ['موج', fa(game.wave)], ['شکار', fa(game.kills)], ['دقت', fa(acc) + '٪']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
   showMenu(record ? 'رکورد تازه!' : 'از پا افتادی', record ? 'از همه‌ی دفعه‌های قبل بهتر بودی.' : 'پشت کانتینرها پناه بگیر و بشکه‌های قرمز را وسط جمعشان منفجر کن.', 'دوباره');
@@ -132,13 +145,13 @@ function drawMap() {
 }
 function drawHud(dt) {
   const p = game.player, d = game.def, g = game.gun;
-  text('wave', fa(Math.max(1, game.wave))); text('left', fa(game.enemiesLeft)); text('score', fa(game.score)); text('hp', fa(Math.ceil(p.hp))); text('gun', d.name); text('mag', fa(g.mag)); text('reserve', g.reserve === Infinity ? '∞' : fa(g.reserve));
+  text('wave', fa(Math.max(1, game.wave))); text('left', fa(game.enemiesLeft)); text('score', fa(game.score)); text('hp', fa(Math.ceil(p.hp))); text('gun', d.name); text('mag', d.melee ? '∞' : fa(g.mag)); text('reserve', d.melee ? '' : fa(g.reserve));
   text('nades', `${fa(game.grenades)} × نارنجک`);
   put('scope', view.scoped(game) ? 1 : 0, (v) => { $('scope').style.opacity = v; });
   text('combo', game.combo > 1 ? `زنجیره ×${fa(game.combo)}` : '');
   put('hpw', Math.ceil(p.hp), (v) => { $('hpbar').style.transform = `scaleX(${v / PLAYER.hp})`; $('life').classList.toggle('low', v <= 30); });
-  put('low', g.mag <= d.mag * 0.25, (v) => $('ammo').classList.toggle('low', v));
-  put('rel', game.reloadLeft > 0 ? Math.round((1 - game.reloadLeft / d.reload) * 40) / 40 : Math.round(g.mag / d.mag * 40) / 40, (v) => { $('rel').style.transform = `scaleX(${v})`; });
+  put('low', !d.melee && g.mag <= d.mag * 0.25, (v) => $('ammo').classList.toggle('low', v));
+  put('rel', game.reloadLeft > 0 ? Math.round((1 - game.reloadLeft / d.reload) * 40) / 40 : d.melee ? 1 : Math.round(g.mag / d.mag * 40) / 40, (v) => { $('rel').style.transform = `scaleX(${v})`; });
   fx.mark = Math.max(0, fx.mark - dt); fx.hurt = Math.max(0, fx.hurt - dt * 1.6); fx.dirT = Math.max(0, fx.dirT - dt); if (fx.banner > 0 && (fx.banner -= dt) <= 0) $('banner').classList.remove('on');
   put('mark', fx.mark > 0 ? 1 : 0, (v) => { $('mark').style.opacity = v; });
   put('vig', Math.round(Math.max(fx.hurt, p.hp < 30 ? 0.35 : 0) * 20) / 20, (v) => { $('vignette').style.opacity = v; });

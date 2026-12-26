@@ -18,14 +18,14 @@ npm run build    # dist/index.html, one self-contained file
 | WASD / arrows, Shift, Space | move, sprint, jump |
 | Left / right mouse | fire, aim |
 | G | throw a grenade |
-| R, 1-4, Q or wheel | reload, pick weapon, next weapon |
+| R, 1-5, Q or wheel | reload, pick weapon, next weapon |
 | Esc or P | pause |
 
 Phones and tablets get on-screen controls.
 
 ## Code
 
-- `src/config.js`: every balance number (weapons, enemies, waves)
+- `src/config.js`: every balance number (weapons, enemies, waves, difficulty)
 - `src/world.js`: arena layout, collision, rays, enemy flow field
 - `src/game.js`: the simulation, with no rendering or DOM
 - `src/view.js`: three.js scene, models, effects, quality levels

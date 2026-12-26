@@ -18,10 +18,10 @@ export const WEAPONS = {
     falloff: [8, 24, 0.25], spread: 0.05, bloom: 0, maxBloom: 0, moveSpread: 0.008,
     recoil: [[.06, .01], [.06, -.01]], adsFov: 60, shake: 0.35,
   },
-  pistol: {
-    name: 'کلت', damage: 36, head: 2.5, rate: 4.5, pellets: 1, mag: 12, reserve: Infinity, reload: 1.1,
-    falloff: [18, 40, 0.6], spread: 0.0015, bloom: 0.008, maxBloom: 0.03, moveSpread: 0.006,
-    recoil: [[.022, .004], [.022, -.004]], adsFov: 55, shake: 0.14,
+  // Never runs out. A stab from behind kills anyone, and running with it out is faster.
+  knife: {
+    name: 'چاقو', melee: true, damage: 75, backstab: 600, reach: 2.1, cone: 0.75, rate: 1.9, pellets: 1, mag: Infinity, reserve: Infinity, reload: 1, moveBonus: 1.15,
+    falloff: [9, 10, 1], spread: 0, bloom: 0, maxBloom: 0, moveSpread: 0, recoil: [[0, 0]], adsFov: 75, shake: 0,
   },
   // Useless from the hip, exact through the scope: 140 kills everyone but a heavy, who needs a headshot.
   sniper: {
@@ -29,8 +29,21 @@ export const WEAPONS = {
     falloff: [100, 200, 1], spread: 0.045, bloom: 0, maxBloom: 0, moveSpread: 0.03, adsSteady: 1, scope: true,
     recoil: [[.035, .003], [.035, -.003]], adsFov: 15, shake: 0.3,
   },
+  // `damage` here is the blast at its centre.
+  rpg: {
+    name: 'آرپی‌جی', damage: 340, playerDamage: 70, radius: 6.5, rocket: 30, rate: 1, pellets: 1, mag: 1, reserve: 4, reload: 2.4,
+    falloff: [100, 200, 1], spread: 0.004, bloom: 0, maxBloom: 0, moveSpread: 0.012, recoil: [[.05, .01]], adsFov: 52, shake: 0.4,
+  },
 };
-export const WEAPON_ORDER = ['rifle', 'shotgun', 'pistol', 'sniper'];
+export const WEAPON_ORDER = ['rifle', 'shotgun', 'knife', 'sniper', 'rpg']; // keys 1 to 5
+
+// Multipliers on the numbers below. windup and cooldown above 1 give the player more time.
+export const DIFFICULTY = {
+  easy: { name: 'آسان', damage: 0.55, hp: 0.85, speed: 0.9, windup: 1.35, cooldown: 1.35, count: 0.75, shooters: 2, score: 0.7 },
+  normal: { name: 'معمولی', damage: 1, hp: 1, speed: 1, windup: 1, cooldown: 1, count: 1, shooters: 3, score: 1 },
+  hard: { name: 'سخت', damage: 1.3, hp: 1.15, speed: 1.1, windup: 0.82, cooldown: 0.8, count: 1.25, shooters: 4, score: 1.4 },
+  nightmare: { name: 'کابوس', damage: 1.7, hp: 1.3, speed: 1.2, windup: 0.68, cooldown: 0.62, count: 1.5, shooters: 5, score: 2 },
+};
 export const GRENADE = { start: 3, max: 5, fuse: 2, cooldown: 0.8, speed: 15, lift: 3.5, gravity: 16, radius: 6.5, damage: 230, playerDamage: 60 };
 
 export const ENEMIES = {
@@ -45,15 +58,14 @@ export const ENEMIES = {
     damage: 36, burst: 1, cooldown: [2.4, 3.6], windup: 1.5, lock: 0.35 },
 };
 export const REACTION = 0.45;       // seconds of sight before the first attack
-export const MAX_SHOOTERS = 3;      // ranged enemies allowed to attack at once
 export const MAX_ALIVE = 12;
 export const WAVE_BREAK = 4;
 export const BARREL = { hp: 40, radius: 5, damage: 180, playerDamage: 45 };
 export const COMBO_TIME = 4;
 
-export function waveList(n) {
+export function waveList(n, mult = 1) {
   const out = [];
-  const add = (type, c) => { for (let i = 0; i < c; i++) out.push(type); };
+  const add = (type, c) => { for (let i = 0; i < (c > 0 ? Math.max(1, Math.round(c * mult)) : 0); i++) out.push(type); };
   add('grunt', 3 + Math.floor(n * 1.3));
   if (n >= 2) add('runner', 1 + Math.floor(n * 1.1));
   if (n >= 3) add('sniper', Math.min(3, Math.floor(n / 3)));

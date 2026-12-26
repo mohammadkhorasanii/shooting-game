@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game.js';
-import { WEAPONS, ENEMIES, PLAYER, GRENADE, waveList } from '../src/config.js';
+import { WEAPONS, ENEMIES, PLAYER, GRENADE, DIFFICULTY, WEAPON_ORDER, waveList } from '../src/config.js';
 import { SPAWNS, SUPPLIES, START, FlowField, makeSolids, makeBarrels, canSee, contains, rayWorld } from '../src/world.js';
 
 export function seeded(a) {
@@ -71,10 +71,10 @@ test('barrels chain, damage enemies and stop blocking', () => {
   assert.ok(g.barrels.length < n && !g.solids.includes(b)); assert.ok(e.hp <= 0); assert.equal(g.kills, 1);
 });
 
-test('reload moves rounds from reserve; the pistol never runs out', () => {
+test('reload moves rounds from reserve; the knife never runs out', () => {
   const g = quiet(); g.gun.mag = 5; g.update(1 / 60, { reload: true });
   for (let i = 0; i < 130; i++) g.update(1 / 60, {});
-  assert.equal(g.gun.mag, 30); assert.equal(g.gun.reserve, 125); assert.equal(g.guns.pistol.reserve, Infinity);
+  assert.equal(g.gun.mag, 30); assert.equal(g.gun.reserve, 125); g.weapon = 'knife'; for (let i = 0; i < 300; i++) g.update(1 / 60, { fire: true }); assert.equal(g.gun.mag, Infinity); assert.equal(g.reloadLeft, 0); assert.ok(!WEAPON_ORDER.includes('pistol'));
 });
 
 test('waves grow', () => { for (let n = 1; n < 12; n++) assert.ok(waveList(n + 1).length > waveList(n).length); });
@@ -88,7 +88,7 @@ test('a simple bot clears waves, and an idle player dies', () => {
       const input = { moveX: Math.sin(t * 1.3), moveF: 0 };
       if (seen) { aim(g, seen.x + (rng() - .5) * 1.4, 1 + (rng() - .5) * .8, seen.z + (rng() - .5) * 1.4); input.fire = rng() < 0.6; }
       else { const c = g.pickups[0]; if (c) aim(g, c.x, 1.62, c.z), input.moveF = 1; }
-      if (g.gun.mag + g.gun.reserve === 0) input.weapon = 'pistol';
+      if (g.gun.mag + g.gun.reserve === 0) input.weapon = 'knife';
       g.update(1 / 30, input); t += 1 / 30;
     }
     reached.push(g.wave);
@@ -167,4 +167,31 @@ test('open containers have a ceiling, stop bullets from above and let them pass 
   assert.ok(top + PLAYER.height <= 2.481 && Math.abs(g.player.z + 17) < 0.01, `top ${top}`);
   assert.ok(Math.abs(rayWorld({ x: 0, y: 10, z: -17 }, { x: 0, y: -1, z: 0 }, g.solids).t - 7.4) < 1e-6);
   assert.ok(rayWorld({ x: -5, y: 1.2, z: -17 }, { x: 1, y: 0, z: 0 }, g.solids).t > 12);
+});
+
+test('the knife hits only close, in front and not through walls; a back stab kills', () => {
+  const at = (x, z, yaw, type = 'grunt') => { const g = quiet(); g.weapon = 'knife'; Object.assign(g.player, { x: 20, z: 21, yaw: Math.PI / 2 }); const e = g.spawn(type, [0, 0]); Object.assign(e, { x, z, yaw, state: 'spawn', t: 1e9 }); g.fire(); return ENEMIES[type].hp - e.hp; };
+  const facing = Math.PI / 2; // looks toward +x, where the player stands
+  assert.equal(at(18.2, 21, facing), WEAPONS.knife.damage); assert.ok(at(18.2, 21, -facing, 'heavy') >= ENEMIES.heavy.hp);
+  assert.equal(at(16.5, 21, facing), 0); assert.equal(at(21.8, 21, facing), 0);
+  const g = quiet(); g.weapon = 'knife'; Object.assign(g.player, { x: 0, z: -15.2, yaw: 0 }); const e = g.spawn('grunt', [0, 0]); Object.assign(e, { x: 0, z: -16.7 }); g.fire(); assert.equal(e.hp, ENEMIES.grunt.hp);
+});
+
+test('a rocket kills a group, never tunnels through a thin wall, and reloads one at a time', () => {
+  const g = quiet(); g.weapon = 'rpg'; Object.assign(g.player, { x: 20, z: 21, yaw: Math.PI / 2 });
+  for (const [x, z] of [[8, 21], [7, 22.5], [6.5, 20.5]]) Object.assign(g.spawn('grunt', [0, 0]), { x, z, state: 'spawn', t: 1e9 });
+  aim(g, 8, 1.2, 21); g.update(1 / 60, { firePressed: true }); assert.equal(g.gun.mag, 0); for (let i = 0; i < 60; i++) g.update(1 / 60, {}); assert.equal(g.kills, 3); assert.equal(g.player.hp, 100);
+  for (let i = 0; i < 150; i++) g.update(1 / 60, {}); assert.equal(g.gun.mag, 1); assert.equal(g.gun.reserve, WEAPONS.rpg.reserve - 1);
+  for (const fps of [20, 60]) { const w = quiet(); w.weapon = 'rpg'; Object.assign(w.player, { x: 0, z: -9, yaw: 0 }); w.update(1 / fps, { firePressed: true }); let at; for (let i = 0; i < fps * 2 && !at; i++) { at = w.drain().find((x) => x.type === 'explode'); w.update(1 / fps, {}); } assert.ok(at && at.z > -15.75, `exploded at ${at?.z}`); }
+});
+
+test('difficulty scales enemies, waves, score and damage taken in order', () => {
+  const ids = Object.keys(DIFFICULTY), taken = [], hp = [], count = [], score = [];
+  for (const id of ids) {
+    const g = quiet(); g.reset(id); g.breakLeft = 1e9; assert.equal(g.difficulty, id); count.push(waveList(6, g.diff.count).length);
+    const e = g.spawn('heavy', [0, 0]); hp.push(e.hp); g.hurtEnemy(e, 1e9, false, e); score.push(g.score);
+    Object.assign(g.player, { x: 20, z: 21 }); Object.assign(g.spawn('sniper', [0, 0]), { x: -4, z: 21, t: 0 }); for (let i = 0; i < 900 && g.player.hp === 100; i++) g.update(1 / 60, {}); taken.push(100 - g.player.hp);
+  }
+  for (const list of [taken, hp, count, score]) for (let i = 1; i < list.length; i++) assert.ok(list[i] > list[i - 1], `${list}`);
+  const g = new Game(seeded(1)); g.reset('hard'); g.reset(); assert.equal(g.difficulty, 'hard');
 });

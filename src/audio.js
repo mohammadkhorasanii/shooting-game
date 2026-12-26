@@ -32,11 +32,13 @@ export class Sound {
         if (e.weapon === 'rifle') { this.noise(0.5, 0.16, 5200 * r, 500); this.tone(0.5, 0.1, 170 * r, 50, { type: 'triangle' }); }
         else if (e.weapon === 'shotgun') { this.noise(0.9, 0.4, 3600 * r, 180); this.tone(0.9, 0.24, 120, 34, { type: 'triangle' }); this.noise(0.18, 0.07, 2600, 1800, { type: 'bandpass', delay: 0.28 }); this.noise(0.2, 0.07, 1800, 2600, { type: 'bandpass', delay: 0.42 }); }
         else if (e.weapon === 'sniper') { this.noise(1, 0.7, 6500, 120); this.tone(1, 0.3, 150, 30, { type: 'triangle' }); this.noise(0.22, 0.06, 2400, 1500, { type: 'bandpass', delay: 0.45 }); this.noise(0.26, 0.06, 1500, 2700, { type: 'bandpass', delay: 0.75 }); }
-        else { this.noise(0.5, 0.14, 7000 * r, 800); this.tone(0.45, 0.09, 260 * r, 70, { type: 'triangle' }); } break; }
+        break; }
       case 'hit': if (!e.dead) this.tone(e.head ? 0.3 : 0.16, 0.07, e.head ? 1900 : 1100, e.head ? 1500 : 800, { type: 'square' }); break;
       case 'kill': this.tone(0.22, 0.1, 700, 700, { type: 'triangle' }); this.tone(0.22, 0.16, e.head ? 1400 : 1050, e.head ? 1400 : 1050, { type: 'triangle', delay: 0.07 }); this.noise(0.3, 0.35, 1800, 200); break;
       case 'explode': this.noise(1.1 * Math.min(1, v * 1.6), 1.1, 2400, 60, at); this.tone(1 * Math.min(1, v * 1.6), 0.7, 95, 24, at); break;
       case 'enemyFire': this.noise(0.6 * v, 0.2, e.heavy ? 2600 : 3800, 300, at); this.tone(0.4 * v, 0.1, e.heavy ? 110 : 150, 45, { type: 'triangle', pan }); break;
+      case 'slash': this.noise(0.35, 0.14, 1400, 5200, { type: 'bandpass' }); if (e.hit) this.noise(0.5, 0.1, 900, 200, { delay: 0.05 }); else if (e.wall) this.tone(0.2, 0.12, 2600, 1700, { type: 'triangle', delay: 0.05 }); break;
+      case 'launch': this.noise(0.9, 0.9, 900, 3600, { type: 'bandpass', q: 0.5 }); this.tone(0.9, 0.3, 110, 32, { type: 'triangle' }); break;
       case 'snipe': this.noise(0.9 * v + 0.2, 0.6, 5000, 140, at); this.tone(0.5, 0.2, 130, 34, { type: 'triangle', pan }); break;
       case 'throw': this.noise(0.25, 0.16, 700, 1900, { type: 'bandpass' }); this.tone(0.1, 0.05, 2400, 2100, { type: 'square' }); break;
       case 'bounce': this.tone(0.3 * v, 0.06, 900, 500, { type: 'triangle', pan }); break;

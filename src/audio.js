@@ -37,6 +37,10 @@ export class Sound {
       case 'kill': this.tone(0.22, 0.1, 700, 700, { type: 'triangle' }); this.tone(0.22, 0.16, e.head ? 1400 : 1050, e.head ? 1400 : 1050, { type: 'triangle', delay: 0.07 }); this.noise(0.3, 0.35, 1800, 200); break;
       case 'explode': this.noise(1.1 * Math.min(1, v * 1.6), 1.1, 2400, 60, at); this.tone(1 * Math.min(1, v * 1.6), 0.7, 95, 24, at); break;
       case 'enemyFire': this.noise(0.6 * v, 0.2, e.heavy ? 2600 : 3800, 300, at); this.tone(0.4 * v, 0.1, e.heavy ? 110 : 150, 45, { type: 'triangle', pan }); break;
+      case 'boss': [98, 98, 131, 92].forEach((f, i) => this.tone(0.34, 0.7, f, f * 0.98, { type: 'sawtooth', delay: i * 0.32 })); this.noise(0.5, 1.2, 300, 60); break;
+      case 'rage': this.tone(0.5, 0.9, 190, 60, { type: 'sawtooth', pan }); this.noise(0.6, 0.8, 1400, 200, at); break;
+      case 'charge': this.noise(0.7 * v + 0.1, 0.9, 300, 1500, { pan }); break;
+      case 'slam': this.noise(0.9 * v + 0.1, 0.5, 900, 50, at); this.tone(0.7, 0.4, 80, 28, at); break;
       case 'slash': this.noise(0.35, 0.14, 1400, 5200, { type: 'bandpass' }); if (e.hit) this.noise(0.5, 0.1, 900, 200, { delay: 0.05 }); else if (e.wall) this.tone(0.2, 0.12, 2600, 1700, { type: 'triangle', delay: 0.05 }); break;
       case 'launch': this.noise(0.9, 0.9, 900, 3600, { type: 'bandpass', q: 0.5 }); this.tone(0.9, 0.3, 110, 32, { type: 'triangle' }); break;
       case 'snipe': this.noise(0.9 * v + 0.2, 0.6, 5000, 140, at); this.tone(0.5, 0.2, 130, 34, { type: 'triangle', pan }); break;

@@ -229,7 +229,7 @@ export class View {
   }
   /** A person. Four looks per type; every look is baked once and shared. */
   makeEnemy(e) {
-    const D = ENEMIES[e.type], k = D.height / 1.8, look = e.id % 4, heavy = e.type === 'heavy', runner = e.type === 'runner', sniper = e.type === 'sniper', w = heavy ? 1.22 : runner ? 0.94 : 1;
+    const D = ENEMIES[e.type], k = D.height / 1.8, boss = !!D.boss, brute = e.type === 'bossBrute', rocketeer = e.type === 'bossRocket', look = boss ? 0 : e.id % 4, heavy = e.type === 'heavy' || (boss && !brute), runner = e.type === 'runner' || brute, sniper = e.type === 'sniper', w = boss ? 1.3 : heavy ? 1.22 : runner ? 0.94 : 1;
     const H = this.human ||= {
       ball: new THREE.SphereGeometry(1, 12, 9), cap: new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.52), limb: new THREE.CylinderGeometry(1, 0.78, 1, 10), tube: new THREE.CylinderGeometry(1, 1, 1, 10),
       torso: new THREE.LatheGeometry([[0, 0], [0.15, 0], [0.158, 0.08], [0.15, 0.2], [0.178, 0.36], [0.185, 0.45], [0.15, 0.53], [0.075, 0.575], [0, 0.58]].map(([x, y]) => new THREE.Vector2(x, y)), 14), tint: {},
@@ -237,7 +237,7 @@ export class View {
     const C = (hex) => (H.tint[hex] ||= new THREE.MeshBasicMaterial({ color: hex }));
     const pick = (...list) => C(list[look % list.length]);
     const skin = pick(0xd9a07a, 0x8d5a3b, 0xe8b893, 0xb67a52), hair = pick(0x2a1c14, 0x14110f, 0x6e4526, 0x3a3330), dark = C(0x24262c), boot = C(0x33271f), metal = C(0x5a5f69), white = C(0xf2ece2);
-    const top = heavy ? pick(0x4a5140, 0x3f4650) : runner ? pick(0xb8482f, 0xd09a2f, 0x7a3b52, 0x2f7d79) : sniper ? pick(0x5c6338, 0x6a5b3c, 0x4d5a3c, 0x73694a) : pick(0x6b7a4a, 0x8a6a48, 0x4f6478, 0x7a7468), pants = heavy ? C(0x3a3f36) : pick(0x4b4a45, 0x35404f, 0x5a4a38, 0x3d3d42);
+    const top = brute ? skin : boss ? C(rocketeer ? 0x8a6420 : 0x7d2320) : heavy ? pick(0x4a5140, 0x3f4650) : runner ? pick(0xb8482f, 0xd09a2f, 0x7a3b52, 0x2f7d79) : sniper ? pick(0x5c6338, 0x6a5b3c, 0x4d5a3c, 0x73694a) : pick(0x6b7a4a, 0x8a6a48, 0x4f6478, 0x7a7468), pants = heavy ? C(0x3a3f36) : pick(0x4b4a45, 0x35404f, 0x5a4a38, 0x3d3d42);
     const m = (geo, mat, sx, sy, sz, x, y, z, parent) => this.mesh(H[geo] || this.geo[geo], mat, sx, sy, sz, x, y, z, parent, false);
     const group = (x, y, z, parent) => { const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); return o; };
     // Built at 1.8 m, then scaled. The person faces +z, so their right hand is at -x.
@@ -245,7 +245,13 @@ export class View {
 
     m('torso', top, w, 0.92, 0.66 * w, 0, HIP, 0, body); m('ball', pants, 0.165 * w, 0.12, 0.12 * w, 0, HIP, 0, body); m('tube', dark, 0.17 * w, 0.045, 0.122 * w, 0, HIP + 0.07, 0, body); m('round', metal, 0.05, 0.04, 0.02, 0, HIP + 0.07, 0.124 * w, body);
     m('tube', skin, 0.052, 0.12, 0.052, 0, 1.47, 0, body);
-    if (runner) { m('tube', dark, 0.075, 0.05, 0.075, 0, 1.44, 0, body); m('round', white, 0.03, 0.34, 0.015, 0, 1.2, 0.115, body); }
+    if (boss) {
+      const plate = C(brute ? 0x3a2a22 : rocketeer ? 0x4a4f3a : 0xd0a540);
+      for (const x of [-1, 1]) { m('ball', plate, 0.105, 0.07, 0.105, x * 0.215 * w, 1.455, 0, body); if (brute) m('limb', metal, 0.02, 0.09, 0.02, x * 0.24 * w, 1.54, 0, body); }
+      if (brute) { const strap = m('round', plate, 0.06, 0.66, 0.02, 0, 1.2, 0.128 * w, body); strap.rotation.z = 0.7; m('round', C(0xb9a88a), 0.3 * w, 0.4, 0.03, 0, 0.8, 0.13 * w, body); }
+      else { m('round', C(0x2a2320), 0.4 * w, 0.52, 0.05, 0, 0.72, -0.13 * w, body); for (const x of [-0.12, -0.08, -0.04]) m('round', C(0xe0b84c), 0.028, 0.04, 0.012, x * w, 1.36, 0.155 * w, body); }
+    }
+    if (brute) { /* bare chest */ } else if (runner) { m('tube', dark, 0.075, 0.05, 0.075, 0, 1.44, 0, body); m('round', white, 0.03, 0.34, 0.015, 0, 1.2, 0.115, body); }
     else {
       const vest = heavy ? C(0x2f332c) : pick(0x4d4636, 0x3b3a34, 0x35393f, 0x54493a);
       m('round', vest, 0.31 * w, 0.36, 0.1, 0, 1.22, 0.095 * w, body); m('round', vest, 0.31 * w, 0.38, 0.1, 0, 1.22, -0.095 * w, body);
@@ -261,7 +267,14 @@ export class View {
       const brow = m('round', hair, 0.05, 0.013, 0.016, x * 0.045, 0.05, 0.12, head); brow.rotation.z = x * 0.22;
     }
     m('round', C(0x8c4a3e), 0.046, 0.01, 0.012, 0, -0.078, 0.117, head);
-    if (heavy) {
+    if (brute) {
+      m('ball', C(0xe9e4d6), 0.108, 0.142, 0.07, 0, -0.008, 0.082, head); for (const x of [-1, 1]) { m('ball', dark, 0.027, 0.02, 0.014, x * 0.043, 0.024, 0.146, head); m('round', C(0xb02a20), 0.016, 0.07, 0.01, x * 0.043, -0.045, 0.146, head); }
+      for (const y of [-0.05, -0.08]) for (const x of [-0.02, 0, 0.02]) m('ball', dark, 0.005, 0.005, 0.006, x, y, 0.148, head); m('tube', dark, 0.116, 0.02, 0.134, 0, 0.03, 0, head);
+    } else if (boss && !rocketeer) {
+      m('ball', hair, 0.117, 0.13, 0.12, 0, 0.015, -0.03, head); m('round', hair, 0.09, 0.022, 0.022, 0, -0.056, 0.124, head);
+      const beret = m('ball', C(0xa3241d), 0.15, 0.055, 0.15, -0.02, 0.115, 0, head); beret.rotation.z = 0.18; m('tube', dark, 0.12, 0.03, 0.137, 0, 0.082, 0, head); m('ball', C(0xe0b84c), 0.022, 0.022, 0.012, 0.05, 0.105, 0.135, head);
+    } else if (heavy) {
+      if (rocketeer) for (const x of [-1, 1]) { const lens = m('tube', C(0xff9a2a), 0.034, 0.03, 0.034, x * 0.045, 0.022, 0.135, head); lens.rotation.x = Math.PI / 2; }
       m('ball', dark, 0.108, 0.082, 0.115, 0, -0.085, 0.026, head); m('cap', C(0x454b3d), 0.142, 0.155, 0.162, 0, 0.035, -0.008, head); m('tube', C(0x373c31), 0.146, 0.022, 0.166, 0, 0.035, -0.008, head); m('round', dark, 0.2, 0.055, 0.05, 0, 0.1, 0.13, head);
     } else {
       if (look === 1 || look === 3) { m('ball', hair, 0.086, 0.06, 0.082, 0, -0.113, 0.034, head); m('round', hair, 0.062, 0.014, 0.016, 0, -0.058, 0.123, head); }
@@ -289,13 +302,14 @@ export class View {
     let gun = null, glowAt;
     if (runner) {
       const blade = group(0, -B - 0.04, 0.02, arms[0].q); m('round', C(0x4a3020), 0.034, 0.045, 0.15, 0, 0, 0.01, blade); m('box', C(0xc9d1d8), 0.012, 0.068, 0.42, 0, 0.008, 0.29, blade); m('box', C(0x8a9299), 0.014, 0.018, 0.42, 0, 0.044, 0.29, blade);
-      glowAt = this.sprite(0xfff2d0, 0.01, blade, 0, 0, 0.45);
+      glowAt = this.sprite(0xfff2d0, 0.01, blade, 0, 0, 0.45); if (brute) blade.scale.set(1.7, 1.7, 1.45);
       gun = blade;
     } else {
       gun = group(-0.09, -0.05, 0.1, rig); const L = heavy ? 1.15 : 1, wood = C(0x7a4a2a);
       m('round', dark, 0.055 * L, 0.085 * L, 0.3, 0, 0, 0.17, gun); m('round', heavy ? dark : wood, 0.045, 0.09, 0.19, 0, -0.015, -0.04, gun); m('round', heavy ? metal : wood, 0.05 * L, 0.055 * L, 0.2, 0, 0.005, 0.4, gun);
       const barrel = m('tube', metal, 0.013 * L, 0.26, 0.013 * L, 0, 0.012, 0.6, gun); barrel.rotation.x = Math.PI / 2; m('box', dark, 0.01, 0.04, 0.012, 0, 0.04, 0.68, gun);
       const grip = m('round', dark, 0.036, 0.1, 0.045, 0, -0.08, 0.09, gun); grip.rotation.x = 0.3;
+      if (rocketeer) { const T = C(0x59633f); for (const [r, l, z, c] of [[0.062, 0.95, 0.25, T], [0.078, 0.08, -0.24, dark], [0.075, 0.14, 0.78, C(0xb8402c)]]) { const t = m('tube', c, r, l, r, 0, 0.06, z, gun); t.rotation.x = Math.PI / 2; } }
       if (sniper) { const long = m('tube', metal, 0.014, 0.4, 0.014, 0, 0.012, 0.88, gun); long.rotation.x = Math.PI / 2; const scope = m('tube', dark, 0.026, 0.24, 0.026, 0, 0.085, 0.14, gun); scope.rotation.x = Math.PI / 2; }
       if (heavy) { const drum = m('tube', C(0x3c4234), 0.085, 0.07, 0.085, 0, -0.1, 0.22, gun); drum.rotation.z = Math.PI / 2; } else { const mag = m('round', metal, 0.035, 0.17, 0.06, 0, -0.11, 0.23, gun); mag.rotation.x = -0.25; }
       glowAt = this.sprite(0xffc070, 0.01, gun, 0, sniper ? 0.085 : 0.012, sniper ? 0.3 : 0.76);
@@ -326,7 +340,7 @@ export class View {
     this.blobGeo ||= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); this.blobMat ||= new THREE.MeshBasicMaterial({ map: this.glow, color: 0x140c10, transparent: true, opacity: 0.6, depthWrite: false });
     const blob = new THREE.Mesh(this.blobGeo, this.blobMat); blob.scale.setScalar(D.radius * 3.6); blob.position.y = 0.02; g.add(blob);
     this.scene.add(g);
-    const v = { g, body, head, legs, arms, rig, skin: paint, glow: glowAt, laser: sniper ? this.makeLaser() : null, blob, k, walk: Math.random() * 6, aim: 0, type: e.type };
+    const v = { g, body, head, legs, arms, rig, skin: paint, glow: glowAt, laser: sniper || D.charge ? this.makeLaser() : null, blob, k, walk: Math.random() * 6, aim: 0, type: e.type };
     this.setShadowMode(v); return v;
   }
 
@@ -435,7 +449,7 @@ export class View {
       });
     } else if (e.type === 'hit') { this.burst(e.at, e.head ? 9 : 5, e.head ? 0xffe27a : 0xd8c2a4, 3, 0.03, 0.35); this.puff(e.at, 0xe8c8a0, e.head ? 0.6 : 0.4, 0.15, 1.6, 0.6); }
     else if (e.type === 'kill') {
-      const v = this.enemies.get(e.enemy.id), at = { x: e.enemy.x, y: e.enemy.y + ENEMIES[e.enemy.type].height * 0.6, z: e.enemy.z }, big = e.enemy.type === 'heavy';
+      const v = this.enemies.get(e.enemy.id), at = { x: e.enemy.x, y: e.enemy.y + ENEMIES[e.enemy.type].height * 0.6, z: e.enemy.z }, big = e.enemy.type === 'heavy' || !!ENEMIES[e.enemy.type].boss;
       this.burst(at, big ? 18 : 10, 0xcdb79c, 3, 0.04, 0.6, 1.5); this.puff(at, 0xd8bb98, big ? 1.8 : 1.2, 0.35, 1.7, 0.4);
       if (v) { this.enemies.delete(e.enemy.id); if (v.laser) v.laser.visible = false; v.t = 0; v.spin = Math.random() < 0.5 ? -1 : 1; v.glow.visible = false; this.dying.push(v); }
       if (big) this.trauma = Math.min(1, this.trauma + 0.35);
@@ -444,6 +458,8 @@ export class View {
       this.puff({ ...e, y: 1 }, 0xfff0c0, 5, 0.18, 1.5); this.puff({ ...e, y: 1.2 }, 0xff7a2a, 7, 0.45, 1.5, 0.9); for (let i = 0; i < 5; i++) this.puff({ x: e.x + Math.random() * 3 - 1.5, y: 1 + Math.random() * 2, z: e.z + Math.random() * 3 - 1.5 }, 0xa05038, 3, 0.7 + Math.random() * 0.4, 2, 0.4);
       this.boom.position.set(e.x, 1.6, e.z); this.boomT = 0.4; const d = Math.hypot(e.x - game.player.x, e.z - game.player.z); this.trauma = Math.min(1, this.trauma + Math.max(0.15, 1 - d / 18));
     } else if (e.type === 'hurt') this.trauma = Math.min(1, this.trauma + 0.35);
+    else if (e.type === 'slam') { this.trauma = Math.min(1, this.trauma + 0.5); this.burst(e, 24, 0xb8a796, 5, 0.09, 0.8, 2.5); }
+    else if (e.type === 'rage') { this.trauma = Math.min(1, this.trauma + 0.4); this.puff({ x: e.x, y: 1.4, z: e.z }, 0xff4a2a, 4, 0.5, 1.6); }
     else if (e.type === 'slash') { if (e.wall) this.burst(e.wall, 5, 0xffd890, 2.5, 0.025, 0.3); if (e.hit) this.trauma = Math.min(1, this.trauma + 0.15); }
     else if (e.type === 'launch') { this.kick = 1.3; this.muzzleT = 0.06; this.trauma = Math.min(1, this.trauma + WEAPONS.rpg.shake); this.guns.rpg.fire.scale.setScalar(0.8); const f = V(0, 0, 0.9).applyEuler(cam.rotation).add(cam.position); this.burst(f, 12, 0xb9aca0, 2.5, 0.1, 0.8, 0.5); }
     else if (e.type === 'throw') this.swap = 0.75;
@@ -530,7 +546,7 @@ export class View {
       const crouch = air > 0 ? 0.5 : rise < 1 ? Math.sin((1 - rise) * 4 * Math.PI) * 0.7 : 0;
       v.legs.forEach((l, i) => { const a = i ? -1 : 1; l.p.rotation.x = -s * a * sw - crouch; l.q.rotation.x = 0.08 + Math.max(0, Math.cos(v.walk) * a) * sw * 1.5 + crouch * 1.7; });
       v.body.position.y = air * 4 + Math.abs(Math.cos(v.walk)) * 0.045 * v.amt - crouch * 0.18;
-      const wind = e.state === 'windup' ? 1 - Math.max(0, e.t) / e.windup : 0, hot = e.state === 'windup' || e.state === 'burst';
+      const wind = e.state === 'windup' ? 1 - Math.max(0, e.t) / e.windup : 0, hot = e.state === 'windup' || e.state === 'burst' || e.state === 'aim' || e.state === 'charge';
       v.body.rotation.y = s * 0.08 * v.amt; v.head.rotation.y = -v.body.rotation.y;
       if (D.melee) {
         const struck = e.state === 'move' && e.cool > 0.55 && e.t <= 0 && v.aim > 0.5; v.body.rotation.x = 0.2 * v.amt - wind * 0.15; v.head.rotation.x = -0.15 * v.amt;
@@ -544,7 +560,12 @@ export class View {
         v.aim += ((hot ? 1 : e.seen > 0.2 ? 0.55 : 0) - v.aim) * ease; v.rig.rotation.x = 0.62 * (1 - v.aim) + s * 0.03 * v.amt; v.rig.position.y = 1.42 + v.aim * 0.05; v.body.rotation.x = 0.06 * v.amt + v.aim * 0.05;
         v.head.rotation.x = hot ? 0.08 : 0; v.head.rotation.z = hot ? 0.12 : 0; v.glow.scale.setScalar(hot ? 0.12 + wind * 0.5 : 0.01);
       }
-      if (v.laser) {
+      v.skin.color.setHex(e.rage ? 0xff9c84 : 0xffffff);
+      if (e.state === 'stun') { v.body.rotation.x = 0.55 + Math.sin(this.t * 7) * 0.06; v.body.rotation.z = Math.sin(this.t * 5) * 0.1; v.head.rotation.x = 0.3; v.arms.forEach((a) => { a.p.rotation.x = -0.6; a.q.rotation.x = -0.2; }); } else v.body.rotation.z = 0;
+      if (v.laser && D.charge) { // the lane it is about to run down
+        const on = v.laser.visible = e.state === 'aim';
+        if (on) { const L = D.charge.speed * D.charge.time; v.laser.position.set(e.x + Math.sin(e.yaw) * L / 2, e.y + 0.05, e.z + Math.cos(e.yaw) * L / 2); v.laser.rotation.set(0, e.yaw, 0); v.laser.scale.set(e.t < D.charge.lock ? 1.6 : 0.9, 0.02, L); }
+      } else if (v.laser) {
         const on = v.laser.visible = e.state === 'windup' && !!e.aimAt;
         if (on) { const locked = e.t < D.lock, a = V(e.x + Math.sin(e.yaw) * 0.6, e.y + 1.44, e.z + Math.cos(e.yaw) * 0.6), b = V(e.aimAt.x, e.aimAt.y, e.aimAt.z), n = b.clone().sub(a).normalize(); const L = a.distanceTo(b) + (locked ? 3 : 0); v.laser.position.copy(a).addScaledVector(n, L / 2); v.laser.lookAt(b.addScaledVector(n, 5)); const w = locked ? 0.035 : 0.014; v.laser.scale.set(w, w, L); v.glow.scale.setScalar(locked ? 1.6 : 0.5 + wind * 0.7); }
       }
@@ -552,7 +573,7 @@ export class View {
     }
     this.dying = this.dying.filter((v) => {
       v.t += dt; const f = Math.min(1, v.t / 0.45); v.body.rotation.x = -f * f * 1.5; v.body.rotation.z = f * 0.25 * v.spin; v.body.position.y = 0.12 * f * v.k; v.head.rotation.x = -0.3 * f; v.blob.visible = false;
-      v.legs.forEach((l, i) => { l.p.rotation.x = -(i ? 0.5 : 0.15) * Math.sin(f * 2.2); l.q.rotation.x = (i ? 1 : 0.4) * f; }); if (v.type === 'runner') v.arms.forEach((a, i) => { a.p.rotation.x = -1.2 * f; a.p.rotation.z = (i ? 1 : -1) * 0.9 * f; }); else v.rig.rotation.x = 0.5 * f;
+      v.legs.forEach((l, i) => { l.p.rotation.x = -(i ? 0.5 : 0.15) * Math.sin(f * 2.2); l.q.rotation.x = (i ? 1 : 0.4) * f; }); if (ENEMIES[v.type].melee) v.arms.forEach((a, i) => { a.p.rotation.x = -1.2 * f; a.p.rotation.z = (i ? 1 : -1) * 0.9 * f; }); else v.rig.rotation.x = 0.5 * f;
       v.skin.emissiveIntensity = 0;
       if (v.t > 1.6) v.g.position.y -= dt * 0.8; if (v.t < 2.5) return true;
       this.freeEnemy(v); return false;
@@ -572,7 +593,7 @@ export class View {
         this.sprite(0xffa040, 1.3, g, 0, 0, -0.3); this.swapMaterials(g); g.lookAt(k.dx, k.dy, k.dz); this.scene.add(g); this.rockets.set(k.id, g);
       }
       // Drawn leaving the tube, then easing onto the true line of flight.
-      const o = Math.max(0, 1 - k.age * 5), yaw = game.player.yaw; g.position.set(k.x + Math.cos(yaw) * 0.18 * o, k.y - 0.16 * o, k.z - Math.sin(yaw) * 0.18 * o);
+      const o = k.foe ? 0 : Math.max(0, 1 - k.age * 5), yaw = game.player.yaw; g.position.set(k.x + Math.cos(yaw) * 0.18 * o, k.y - 0.16 * o, k.z - Math.sin(yaw) * 0.18 * o);
       if (dt > 0) { const tail = { x: g.position.x - k.dx * 0.4, y: g.position.y - k.dy * 0.4, z: g.position.z - k.dz * 0.4 }; this.burst(tail, 2, 0xb9aca0, 0.5, 0.09, 0.8, 0.5); this.burst(tail, 1, 0xffb050, 0.8, 0.06, 0.25, 0); }
     }
     for (const [id, g] of this.rockets) if (!game.rockets.some((k) => k.id === id)) { this.free(g); this.rockets.delete(id); }

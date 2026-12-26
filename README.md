@@ -13,6 +13,8 @@ npm test         # simulation tests
 npm run build    # dist/index.html, one self-contained file
 ```
 
+Each wave ends with a boss: a machine gunner, a charging brute or a rocket launcher, in turn.
+
 | Input | Action |
 |---|---|
 | WASD / arrows, Shift, Space | move, sprint, jump |

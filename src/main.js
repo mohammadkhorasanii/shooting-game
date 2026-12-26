@@ -1,7 +1,7 @@
 import { Game } from './game.js';
 import { View } from './view.js';
 import { Sound } from './audio.js';
-import { WEAPONS, WEAPON_ORDER, PLAYER, DIFFICULTY } from './config.js';
+import { WEAPONS, WEAPON_ORDER, PLAYER, DIFFICULTY, ENEMIES } from './config.js';
 import { HALF } from './world.js';
 
 const $ = (id) => document.getElementById(id), body = document.body;
@@ -131,7 +131,9 @@ function onEvent(e) {
   else if (e.type === 'kill') { const s = document.createElement('span'); s.textContent = `+${fa(e.points)}${e.head ? ' به سر!' : ''}`; $('pops').append(s); setTimeout(() => s.remove(), 900); }
   else if (e.type === 'hurt') { fx.hurt = Math.min(1, fx.hurt + 0.6); fx.dirT = 1; fx.from = e; }
   else if (e.type === 'wave') banner(`موج ${fa(e.n)}`, { 1: 'مهاجم‌های تیرانداز می‌آیند', 2: 'دونده‌ها با قمه می‌آیند', 3: 'تک‌تیرانداز: لیزر قرمز را دیدی، جابه‌جا شو', 4: 'زره‌پوش‌ها رگبار می‌زنند؛ به سرشان بزن' }[e.n] || '');
-  else if (e.type === 'cleared') banner('موج پاک شد', 'جعبه‌ی درمان و مهمات در محوطه افتاد');
+  else if (e.type === 'boss') { banner(e.name, e.tip); fx.banner = 3.5; }
+  else if (e.type === 'rage') banner(`${e.name} خشمگین شد`, 'سریع‌تر شده و نیروی کمکی صدا زد');
+  else if (e.type === 'cleared') banner('باس شکست خورد', 'جعبه‌ی درمان و مهمات در محوطه افتاد');
   else if (e.type === 'over') fx.over = 1.4;
 }
 let mapT = 0; const mapCtx = $('map').getContext('2d');
@@ -140,7 +142,7 @@ function drawMap() {
   g.fillStyle = '#ffffff1c'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2); g.fillStyle = '#e2c9b877'; for (const b of game.fixed) if (b.kind !== 'wall') { g.fillStyle = b.kind === 'ramp' ? '#c79a63' : b.kind === 'roof' ? '#e2c9b830' : '#e2c9b888'; g.fillRect(b.x0, b.z0, b.w, b.d); }
   g.fillStyle = '#d23c2a'; for (const b of game.barrels) g.fillRect(b.x - 0.6, b.z - 0.6, 1.2, 1.2);
   for (const q of game.pickups) { g.fillStyle = q.kind === 'health' ? '#5fe39a' : '#ffc857'; g.beginPath(); g.arc(q.x, q.z, 1.1, 0, 7); g.fill(); }
-  g.fillStyle = '#ff5a36'; for (const e of game.enemies) { const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz), m = Math.min(1, 20.5 / d); g.beginPath(); g.arc(p.x + dx * m, p.z + dz * m, e.type === 'heavy' ? 1.8 : 1.2, 0, 7); g.fill(); }
+  g.fillStyle = '#ff5a36'; for (const e of game.enemies) { const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz), m = Math.min(1, 20.5 / d); g.beginPath(); g.arc(p.x + dx * m, p.z + dz * m, ENEMIES[e.type].boss ? 2.6 : e.type === 'heavy' ? 1.8 : 1.2, 0, 7); g.fill(); }
   g.restore(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(120, 108); g.lineTo(129, 129); g.lineTo(120, 124); g.lineTo(111, 129); g.fill();
 }
 function drawHud(dt) {
@@ -148,6 +150,8 @@ function drawHud(dt) {
   text('wave', fa(Math.max(1, game.wave))); text('left', fa(game.enemiesLeft)); text('score', fa(game.score)); text('hp', fa(Math.ceil(p.hp))); text('gun', d.name); text('mag', d.melee ? '∞' : fa(g.mag)); text('reserve', d.melee ? '' : fa(g.reserve));
   text('nades', `${fa(game.grenades)} × نارنجک`);
   put('scope', view.scoped(game) ? 1 : 0, (v) => { $('scope').style.opacity = v; });
+  const boss = game.boss; put('boss', boss ? boss.id : 0, () => { $('boss').hidden = !boss; if (boss) $('bossname').textContent = ENEMIES[boss.type].name; });
+  put('bosshp', boss ? Math.ceil(boss.hp / boss.max * 200) / 200 : 1, (v) => { $('bossbar').style.transform = `scaleX(${v})`; }); put('rage', !!boss?.rage, (v) => $('boss').classList.toggle('rage', v));
   text('combo', game.combo > 1 ? `زنجیره ×${fa(game.combo)}` : '');
   put('hpw', Math.ceil(p.hp), (v) => { $('hpbar').style.transform = `scaleX(${v / PLAYER.hp})`; $('life').classList.toggle('low', v <= 30); });
   put('low', !d.melee && g.mag <= d.mag * 0.25, (v) => $('ammo').classList.toggle('low', v));

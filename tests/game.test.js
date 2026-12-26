@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game.js';
-import { WEAPONS, ENEMIES, PLAYER, GRENADE, DIFFICULTY, WEAPON_ORDER, waveList } from '../src/config.js';
+import { WEAPONS, ENEMIES, PLAYER, GRENADE, DIFFICULTY, WEAPON_ORDER, BOSSES, bossFor, waveList } from '../src/config.js';
 import { SPAWNS, SUPPLIES, START, FlowField, makeSolids, makeBarrels, canSee, contains, rayWorld } from '../src/world.js';
 
 export function seeded(a) {
@@ -194,4 +194,41 @@ test('difficulty scales enemies, waves, score and damage taken in order', () => 
   }
   for (const list of [taken, hp, count, score]) for (let i = 1; i < list.length; i++) assert.ok(list[i] > list[i - 1], `${list}`);
   const g = new Game(seeded(1)); g.reset('hard'); g.reset(); assert.equal(g.difficulty, 'hard');
+});
+
+test('a boss follows the last enemy, blocks the end of the wave, and they take turns', () => {
+  const g = new Game(seeded(4)), seen = [];
+  for (let n = 1; n <= 4; n++) {
+    let cleared = false, helpers = 0;
+    for (let i = 0; i < 60 * 90 && !cleared; i++) {
+      g.player.hp = 100; g.update(1 / 60, {});
+      const events = g.drain(); cleared = events.some((e) => e.type === 'cleared'); helpers += events.filter((e) => e.type === 'rage').length;
+      if (events.some((e) => e.type === 'boss')) { assert.equal(g.queue.length, 0); assert.equal(g.enemies.length, 1); seen.push(g.boss.type); }
+      if (g.boss && i % 60 === 0) g.hurtEnemy(g.boss, g.boss.max * 0.3, false, g.boss); else for (const e of [...g.enemies]) if (e !== g.boss && e.state === 'move') g.hurtEnemy(e, 1e9, false, e);
+    }
+    assert.ok(cleared, `wave ${n} never ended`); assert.equal(g.boss, null); assert.equal(helpers, 1);
+  }
+  assert.deepEqual(seen, [...BOSSES, BOSSES[0]]);
+});
+
+test('every boss can reach and hurt a still player from every spawn', () => {
+  for (const type of BOSSES) for (const at of SPAWNS) {
+    const g = quiet(); g.spawn(type, at); let t = 0; while (g.player.hp === 100 && t < 40) { g.update(1 / 60, {}); t += 1 / 60; }
+    assert.ok(t < 40, `${type} from ${at}`);
+  }
+});
+
+test('the brute charges, a sidestep makes it hit the wall, and a stunned boss takes more damage', () => {
+  const g = quiet(); Object.assign(g.player, { x: 24, z: 21 }); const e = g.spawn('bossBrute', [0, 0]); Object.assign(e, { x: 12, z: 21, state: 'move', dash: 0 }); let stunned = false, aimed = false;
+  for (let i = 0; i < 240 && !stunned; i++) { if (e.state === 'aim') aimed = true; g.update(1 / 60, { moveF: aimed && (e.state === 'charge' || (e.state === 'aim' && e.t < 0.25)) ? 1 : 0, sprint: true }); stunned = e.state === 'stun'; }
+  assert.ok(aimed && stunned, `aimed ${aimed}, state ${e.state}`); assert.equal(g.player.hp, 100);
+  const hp = e.hp; g.hurtEnemy(e, 100, false, e); assert.ok(Math.abs(hp - e.hp - 160) < 1e-6);
+});
+
+test('boss rockets can be dodged, hurt when they are not, and spare other enemies', () => {
+  for (const dodge of [false, true]) {
+    const g = quiet(); Object.assign(g.player, { x: 20, z: 21 }); Object.assign(g.spawn('bossRocket', [0, 0]), { x: 0, z: 21, state: 'move', cool: 0 }); const friend = Object.assign(g.spawn('grunt', [0, 0]), { x: 21.5, z: 22, state: 'spawn', t: 1e9 }); let boom = false;
+    for (let i = 0; i < 400 && !boom; i++) { g.update(1 / 60, { moveF: dodge && g.rockets.length ? 1 : 0, sprint: true }); boom = g.drain().some((x) => x.type === 'explode'); }
+    assert.ok(boom); assert.equal(friend.hp, 100); if (dodge) assert.equal(g.player.hp, 100); else assert.ok(g.player.hp < 80);
+  }
 });

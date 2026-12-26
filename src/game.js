@@ -2,7 +2,7 @@
 // reads its state and drains `events` every frame.
 import {
   PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, REACTION, DIFFICULTY, MAX_ALIVE, WAVE_BREAK, BARREL, GRENADE,
-  COMBO_TIME, waveList, damageAt,
+  COMBO_TIME, BOSS_DELAY, bossFor, bossScale, waveList, damageAt,
 } from './config.js';
 import {
   START, SPAWNS, SUPPLIES, HALF, makeSolids, makeBarrels, rayWorld, raySphere, rayCylinder, canSee, pushOut, floorAt, contains, FlowField,
@@ -26,7 +26,7 @@ export class Game {
     this.bloom = 0; this.reloadLeft = 0; this.fireBuffer = 0;
     this.grenades = GRENADE.start; this.thrown = []; this.throwIn = 0;
     this.enemies = []; this.shots = []; this.pickups = []; this.queue = [];
-    this.wave = 0; this.breakLeft = 2.5; this.spawnIn = 0; this.nextId = 1; this.fieldIn = 0;
+    this.boss = null; this.bossIn = 0; this.wave = 0; this.breakLeft = 2.5; this.spawnIn = 0; this.nextId = 1; this.fieldIn = 0;
     this.score = 0; this.kills = 0; this.headshots = 0; this.fired = 0; this.landed = 0;
     this.combo = 0; this.comboLeft = 0;
     this.barrels = []; this.fixed = makeSolids(); this.placeBarrels();
@@ -51,7 +51,7 @@ export class Game {
   get def() { return WEAPONS[this.weapon]; }
   get gun() { return this.guns[this.weapon]; }
   get eye() { const p = this.player; return { x: p.x, y: p.y + PLAYER.eye, z: p.z }; }
-  get enemiesLeft() { return this.enemies.length + this.queue.length; }
+  get enemiesLeft() { return this.enemies.length + this.queue.length + (this.bossIn > 0 ? 1 : 0); }
 
   look(dx, dy) {
     const p = this.player;
@@ -178,7 +178,7 @@ export class Game {
     if (!best) return;
     // Behind means the victim faces away from the player.
     const dx = this.player.x - best.x, dz = this.player.z - best.z, back = (Math.sin(best.yaw) * dx + Math.cos(best.yaw) * dz) / (Math.hypot(dx, dz) || 1) < -0.35;
-    this.hurtEnemy(best, back ? d.backstab : d.damage, back, { x: best.x, y: best.y + ENEMIES[best.type].height * 0.65, z: best.z });
+    this.hurtEnemy(best, back ? (ENEMIES[best.type].boss ? d.damage * 3 : d.backstab) : d.damage, back, { x: best.x, y: best.y + ENEMIES[best.type].height * 0.65, z: best.z });
   }
 
   launch() {
@@ -189,13 +189,14 @@ export class Game {
   updateRockets(dt) {
     const W = WEAPONS.rpg, going = [], bangs = [];
     for (const k of this.rockets) {
-      const d = { x: k.dx, y: k.dy, z: k.dz }, step = W.rocket * dt; let t = rayWorld(k, d, this.solids, step).t, hit = t < step;
-      for (const e of this.enemies) { const D = ENEMIES[e.type], h = rayCylinder(k, d, e.x, e.z, D.radius + 0.12, e.y, e.y + D.height); if (h <= t) { t = h; hit = true; } }
+      const d = { x: k.dx, y: k.dy, z: k.dz }, step = (k.foe ? k.speed : W.rocket) * dt, p = this.player; let t = rayWorld(k, d, this.solids, step).t, hit = t < step;
+      if (k.foe) { const h = rayCylinder(k, d, p.x, p.z, PLAYER.radius + 0.12, p.y, p.y + PLAYER.height); if (h <= t) { t = h; hit = true; } }
+      else for (const e of this.enemies) { const D = ENEMIES[e.type], h = rayCylinder(k, d, e.x, e.z, D.radius + 0.12, e.y, e.y + D.height); if (h <= t) { t = h; hit = true; } }
       const go = hit ? Math.max(0, t - 0.15) : step; k.x += d.x * go; k.y += d.y * go; k.z += d.z * go; k.age += dt;
       if (hit || k.age > 4) bangs.push(k); else going.push(k);
     }
     this.rockets = going;
-    for (const k of bangs) { const n = this.kills; this.blast(k, W); if (this.kills > n) this.landed++; }
+    for (const k of bangs) { if (k.foe) { this.blast(k, k.foe); continue; } const n = this.kills; this.blast(k, W); if (this.kills > n) this.landed++; }
   }
 
   /** Recoil and rhythm shared by everything that shoots. */
@@ -239,10 +240,16 @@ export class Game {
 
   hurtEnemy(e, dmg, head, at) {
     if (e.hp <= 0) return;
+    if (e.state === 'stun') dmg *= ENEMIES[e.type].charge.stunBonus;
     e.hp -= dmg; e.flash = 0.1; e.seen = Math.max(e.seen, REACTION * 0.5);
     const dead = e.hp <= 0;
     this.emit('hit', { id: e.id, dmg: Math.round(dmg), head, dead, at });
-    if (!dead) return;
+    if (!dead) {
+      const D = ENEMIES[e.type];
+      if (D.boss && !e.rage && e.hp < e.max / 2) { e.rage = true; this.emit('rage', { x: e.x, z: e.z, name: D.name }); for (let i = 0; i < 2; i++) this.spawn(D.adds); }
+      return;
+    }
+    if (e === this.boss) this.boss = null;
     this.enemies.splice(this.enemies.indexOf(e), 1);
     this.kills++; if (head) this.headshots++;
     this.combo++; this.comboLeft = COMBO_TIME;
@@ -250,7 +257,8 @@ export class Game {
     this.score += pts;
     this.emit('kill', { enemy: e, head, points: pts, combo: this.combo });
     const roll = this.rng();
-    if (e.type === 'heavy') this.drop('ammo', e.x, e.z, e.y);
+    if (ENEMIES[e.type].boss) { this.drop('ammo', e.x + 0.6, e.z, e.y); this.drop('health', e.x - 0.6, e.z, e.y); }
+    else if (e.type === 'heavy') this.drop('ammo', e.x, e.z, e.y);
     else if (roll < 0.16) this.drop('health', e.x, e.z, e.y);
     else if (roll < 0.38) this.drop('ammo', e.x, e.z, e.y);
   }
@@ -267,7 +275,7 @@ export class Game {
     this.emit('explode', { x: at.x, y: at.y, z: at.z, barrel });
     const near = (o) => 1 - Math.hypot(o.x - at.x, (o.y || 0) + 1 - at.y, o.z - at.z) / radius, from = { x: at.x, y: at.y + 0.25, z: at.z };
     const open = (x, y, z) => canSee(from, { x, y, z }, this.fixed);
-    for (const e of [...this.enemies]) { const k = near(e); if (k > 0 && (open(e.x, e.y + 0.5, e.z) || open(e.x, e.y + 1.5, e.z))) this.hurtEnemy(e, damage * (0.4 + 0.6 * k), false, { x: e.x, y: e.y + 1, z: e.z }); }
+    if (damage) for (const e of [...this.enemies]) { const k = near(e); if (k > 0 && (open(e.x, e.y + 0.5, e.z) || open(e.x, e.y + 1.5, e.z))) this.hurtEnemy(e, damage * (0.4 + 0.6 * k), false, { x: e.x, y: e.y + 1, z: e.z }); }
     const p = this.player, k = near(p); if (k > 0 && (open(p.x, p.y + 0.5, p.z) || open(p.x, p.y + 1.5, p.z))) this.hurtPlayer(playerDamage * k, at.x, at.z);
     for (const o of [...this.barrels]) if (near(o) > 0.2) this.explode(o);
   }
@@ -308,11 +316,18 @@ export class Game {
       if ((this.breakLeft -= dt) > 0) return;
       this.wave++; this.queue = waveList(this.wave, this.diff.count);
       for (let i = this.queue.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]]; }
-      this.spawnIn = 0; this.emit('wave', { n: this.wave });
+      this.spawnIn = 0; this.bossDone = false; this.emit('wave', { n: this.wave });
       return;
     }
     if (this.queue.length) {
       if ((this.spawnIn -= dt) <= 0 && this.enemies.length < MAX_ALIVE) { this.spawn(this.queue.pop()); this.spawnIn = Math.max(0.45, 1.3 - this.wave * 0.06); }
+    } else if (this.bossIn > 0) {
+      if ((this.bossIn -= dt) > 0) return;
+      const type = bossFor(this.wave), D = ENEMIES[type];
+      this.boss = this.spawn(type); this.emit('boss', { name: D.name, tip: D.tip });
+    } else if (!this.enemies.length && !this.bossDone) {
+      this.bossDone = true; this.bossIn = BOSS_DELAY;
+      this.drop('ammo', ...SUPPLIES[Math.floor(this.rng() * 3)]); // enough rounds for the fight
     } else if (!this.enemies.length) {
       this.breakLeft = WAVE_BREAK; this.grenades = Math.min(GRENADE.max, this.grenades + 1); this.score += Math.round(this.wave * 100 * this.diff.score);
       this.emit('cleared', { n: this.wave });
@@ -332,7 +347,8 @@ export class Game {
       id: this.nextId++, type, x: at[0] + this.rng() - 0.5, z: at[1] + this.rng() - 0.5, y: 0, vy: 0, yaw: 0, hp: D.hp * this.diff.hp, windup: D.windup * this.diff.windup, state: 'spawn', t: 0.8,
       seen: 0, cool: 0.4 + this.rng(), burst: 0, shotsFired: 0, flash: 0, strafe: this.rng() < 0.5 ? -1 : 1, strafeT: 1, moving: 0,
     };
-    e.yaw = Math.atan2(p.x - e.x, p.z - e.z);
+    if (D.boss) { e.hp *= bossScale(Math.max(1, this.wave)); e.dash = 3; }
+    e.max = e.hp; e.yaw = Math.atan2(p.x - e.x, p.z - e.z);
     this.enemies.push(e); this.emit('spawn', { id: e.id, x: e.x, z: e.z });
     return e;
   }
@@ -340,7 +356,7 @@ export class Game {
   updateEnemies(dt) {
     const p = this.player, chest = { x: p.x, y: p.y + 1.2, z: p.z };
     if ((this.fieldIn -= dt) <= 0) { this.field.build(p.x, p.z, p.y); this.fieldIn = 0.2; }
-    let shooters = this.enemies.filter((e) => !ENEMIES[e.type].melee && (e.state === 'windup' || e.state === 'burst')).length;
+    let shooters = this.enemies.filter((e) => !ENEMIES[e.type].melee && !ENEMIES[e.type].boss && (e.state === 'windup' || e.state === 'burst')).length;
     for (const e of this.enemies) {
       const D = ENEMIES[e.type];
       e.flash = Math.max(0, e.flash - dt); e.moving = 0;
@@ -351,30 +367,43 @@ export class Game {
       e.cool -= dt;
       let vx = 0, vz = 0, face = Math.atan2(dx, dz);
 
-      if (e.state === 'windup') {
+      const pace = D.speed * this.diff.speed * (e.rage ? 1.25 : 1), hurry = this.diff.cooldown * (e.rage ? 0.65 : 1), C = D.charge;
+      if (C) e.dash -= dt * (e.rage ? 1.6 : 1);
+      if (e.state === 'aim') {
+        if ((e.t -= dt) <= C.lock) face = e.yaw; // the line is fixed: time to sidestep
+        if (e.t <= 0) { e.state = 'charge'; e.t = C.time; e.dash = C.every; this.emit('charge', { x: e.x, z: e.z }); }
+      } else if (e.state === 'charge') {
+        face = e.yaw; vx = Math.sin(e.yaw) * C.speed; vz = Math.cos(e.yaw) * C.speed;
+        if ((e.t -= dt) <= 0) { e.state = 'move'; e.cool = 0.8; }
+        else if (dist < D.radius + PLAYER.radius + 0.35 && level) { this.hurtPlayer(C.damage * this.diff.damage, e.x, e.z); p.vx += vx * 0.9; p.vz += vz * 0.9; e.state = 'move'; e.cool = 1.3; }
+      } else if (e.state === 'stun') {
+        face = e.yaw; if ((e.t -= dt) <= 0) { e.state = 'move'; e.cool = 0.4; }
+      } else if (e.state === 'windup') {
         if (D.lock && e.t > D.lock) e.aimAt = chest;
         if ((e.t -= dt) <= 0) {
           if (D.melee) {
             this.emit('melee', { x: e.x, z: e.z });
             if (dist < D.range + 0.45 && level) this.hurtPlayer(D.damage * this.diff.damage, e.x, e.z);
-            e.state = 'move'; e.cool = this.range(D.cooldown) * this.diff.cooldown;
-          } else { e.state = 'burst'; e.burst = D.burst; e.t = 0; }
+            e.state = 'move'; e.cool = this.range(D.cooldown) * hurry;
+          } else { e.state = 'burst'; e.burst = D.burst + (e.rage ? D.rageBurst || 0 : 0); e.t = 0; }
         }
       } else if (e.state === 'burst') {
         if ((e.t -= dt) <= 0) {
-          this.enemyShoot(e, D, chest); e.t = 0.16;
-          if (--e.burst <= 0) { e.state = 'move'; e.cool = this.range(D.cooldown) * this.diff.cooldown; }
+          this.enemyShoot(e, D, chest); e.t = D.gap || 0.16;
+          if (--e.burst <= 0) { e.state = 'move'; e.cool = this.range(D.cooldown) * hurry; }
         }
       } else {
         const inRange = dist < D.range && (D.melee ? level && (sees || rise > 0.5) : sees);
-        if (inRange && e.cool <= 0 && (D.melee || (e.seen > REACTION && shooters < this.diff.shooters))) {
-          e.state = 'windup'; e.t = e.windup; if (!D.melee) shooters++;
+        if (C && e.dash <= 0 && sees && Math.abs(rise) < 0.6 && dist > 5 && dist < 17) {
+          e.state = 'aim'; e.t = C.windup * this.diff.windup; this.emit('windup', { id: e.id, x: e.x, z: e.z, melee: true });
+        } else if (inRange && e.cool <= 0 && (D.melee || (e.seen > REACTION && (D.boss || shooters < this.diff.shooters)))) {
+          e.state = 'windup'; e.t = e.windup; if (!D.melee && !D.boss) shooters++;
           this.emit('windup', { id: e.id, x: e.x, z: e.z, melee: !!D.melee, sniper: !!D.lock });
         } else if (D.melee ? dist > 1.15 || !level : !(inRange && dist < D.range * 0.75)) {
           // The grid ends a step short of a crate, so melee closes the last metres directly.
           const close = D.melee && dist < 3.4 && level && (sees || rise > 0.5) ? { x: dx / dist, z: dz / dist } : null;
           const dir = close || this.field.direction(e.x, e.z, e.y) || (sees && level ? { x: dx / dist, z: dz / dist } : null);
-          if (dir) { vx = dir.x * D.speed * this.diff.speed; vz = dir.z * D.speed * this.diff.speed; if (!sees) face = Math.atan2(dir.x, dir.z); }
+          if (dir) { vx = dir.x * pace; vz = dir.z * pace; if (!sees) face = Math.atan2(dir.x, dir.z); }
         } else if (!D.melee) {
           if ((e.strafeT -= dt) <= 0) { e.strafe *= -1; e.strafeT = 1 + this.rng() * 1.5; }
           vx = dz / dist * e.strafe * D.speed * 0.55; vz = -dx / dist * e.strafe * D.speed * 0.55;
@@ -394,6 +423,10 @@ export class Game {
       const px = e.x - p.x, pz = e.z - p.z, pd = Math.hypot(px, pz), pm = D.radius + PLAYER.radius;
       if (pd < pm && pd > 1e-4 && rise < D.height && rise > -PLAYER.height) { e.x = p.x + px / pd * pm; e.z = p.z + pz / pd * pm; pushOut(e, D.radius, e.y, e.y + D.height, this.solids, STEP); }
       e.moving = Math.hypot(e.x - ox, e.z - oz) / dt;
+      if (e.state === 'charge' && e.moving < C.speed * 0.45) {
+        e.state = 'stun'; e.t = C.stun; this.emit('slam', { x: e.x, y: e.y + 1, z: e.z });
+        for (const b of [...this.barrels]) if (Math.hypot(b.x - e.x, b.z - e.z) < D.radius + 0.9) this.explode(b);
+      }
       let dy = face - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       e.yaw += clamp(dy, -7 * dt, 7 * dt);
     }
@@ -410,6 +443,12 @@ export class Game {
 
   enemyShoot(e, D, chest) {
     if (D.lock) { this.snipe(e, D); return; }
+    if (D.rocket) { // aimed at the feet for the blast, or at the chest over low cover
+      const p = this.player, o = { x: e.x + Math.sin(e.yaw) * 0.7, y: e.y + 1.75, z: e.z + Math.cos(e.yaw) * 0.7 }, side = e.shotsFired % 3 - 1, miss = e.rage ? side * 2 : 0;
+      const dx = p.x + Math.cos(e.yaw) * miss - o.x, low = canSee(o, { x: p.x, y: p.y + 0.15, z: p.z }, this.solids), dy = p.y + (low ? 0.15 : 1.2) - o.y, dz = p.z - Math.sin(e.yaw) * miss - o.z, l = Math.hypot(dx, dy, dz) || 1;
+      this.rockets.push({ id: this.nextId++, ...o, dx: dx / l, dy: dy / l, dz: dz / l, age: 0, speed: D.rocket, foe: { radius: D.blast, damage: 0, playerDamage: D.damage * this.diff.damage } });
+      e.shotsFired++; this.emit('enemyFire', { ...o, heavy: true, rocket: true }); return;
+    }
     const o = { x: e.x + Math.sin(e.yaw) * (D.radius + 0.25), y: e.y + D.height * 0.62, z: e.z + Math.cos(e.yaw) * (D.radius + 0.25) };
     const dx = chest.x - o.x, dy = chest.y - o.y, dz = chest.z - o.z, l = Math.hypot(dx, dy, dz) || 1;
     // The first volleys miss on purpose, then the aim tightens.

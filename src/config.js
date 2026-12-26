@@ -57,6 +57,21 @@ export const ENEMIES = {
   sniper: { hp: 80, speed: 2.4, radius: 0.42, height: 1.8, headR: 0.19, score: 200, range: 62,
     damage: 36, burst: 1, cooldown: [2.4, 3.6], windup: 1.5, lock: 0.35 },
 };
+// One boss ends every wave, in this order. At half health it rages: faster, and it calls in helpers.
+Object.assign(ENEMIES, {
+  bossGunner: { boss: true, name: 'سرهنگ رگبار', tip: 'وقتی رگبار می‌زند پشت کانتینر بمان', hp: 900, speed: 2.3, radius: 0.6, height: 2.3, headR: 0.24, score: 1000, range: 32,
+    damage: 8, burst: 9, rageBurst: 5, gap: 0.11, cooldown: [1.6, 2.4], windup: 0.9, shotSpeed: 19, shotR: 0.15, adds: 'grunt' },
+  bossBrute: { boss: true, name: 'قصاب اسکله', tip: 'از خط قرمز یورشش کنار برو تا به دیوار بخورد و گیج شود', hp: 1050, speed: 4.3, radius: 0.6, height: 2.3, headR: 0.24, score: 1000, melee: true, range: 2.4,
+    damage: 26, cooldown: [0.9, 1.3], windup: 0.5, adds: 'runner',
+    charge: { speed: 13, time: 1.15, windup: 0.95, lock: 0.25, damage: 34, every: 5, stun: 2, stunBonus: 1.6 } },
+  bossRocket: { boss: true, name: 'موشک‌انداز', tip: 'موشک‌ها کندند؛ نایست و پشت دیوار نچسب', hp: 850, speed: 2.1, radius: 0.6, height: 2.3, headR: 0.24, score: 1000, range: 34,
+    damage: 40, burst: 1, rageBurst: 2, gap: 0.4, cooldown: [1.8, 2.6], windup: 0.9, rocket: 15, blast: 3.8, adds: 'grunt' },
+});
+export const BOSSES = ['bossGunner', 'bossBrute', 'bossRocket'];
+export const BOSS_DELAY = 2;
+export const bossFor = (wave) => BOSSES[(wave - 1) % BOSSES.length];
+export const bossScale = (wave) => 1 + (wave - 1) * 0.18;
+
 export const REACTION = 0.45;       // seconds of sight before the first attack
 export const MAX_ALIVE = 12;
 export const WAVE_BREAK = 4;
